@@ -54,6 +54,19 @@ namespace ExcelCalibrationAddin.Vsto
                     _facade = null;
                     Application.StatusBar = "校准助手：已登录 wzglpt.top";
                     _ = RefreshServiceConnectionStatusAsync();
+                    try
+                    {
+                        var syncResult = await RunTemplateSyncAsync().ConfigureAwait(true);
+                        Application.StatusBar = syncResult != null && syncResult.Succeeded
+                            ? "校准助手：云端登录成功，模板缓存已同步"
+                            : "校准助手：已登录，但模板同步失败；仍可使用本地缓存";
+                    }
+                    catch (Exception syncException)
+                    {
+                        Trace.WriteLine($"[VSTO] Template sync after login failed: {syncException}");
+                        Application.StatusBar = "校准助手：已登录，但模板同步失败；仍可使用本地缓存";
+                    }
+
                     return true;
                 }
             }

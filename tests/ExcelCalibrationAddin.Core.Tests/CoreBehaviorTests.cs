@@ -3500,6 +3500,35 @@ namespace ExcelCalibrationAddin.Core.Tests
         }
 
         [TestMethod]
+        public void FullSyncWithInvalidRemoteTemplateDoesNotAdvanceSuccessfulSyncTime()
+        {
+            var repository = CreateRepository();
+            var invalidTemplate = JsonConvert.SerializeObject(new
+            {
+                data = new[]
+                {
+                    new
+                    {
+                        template_id = "remote-invalid-1",
+                        template_name = "Invalid template",
+                        fingerprint_hash = "not-json",
+                        rules_json = "[]"
+                    }
+                }
+            });
+            var client = new TemplateSyncClient(
+                new HttpClient(new StaticJsonHandler(invalidTemplate)),
+                "http://localhost:3002/api/templates");
+            var useCase = new SyncTemplateUseCase(client, repository);
+
+            var result = useCase.SyncAsync().GetAwaiter().GetResult();
+
+            Assert.IsFalse(result.Succeeded);
+            Assert.AreEqual(1, result.FailedCount);
+            Assert.IsNull(useCase.GetLastSuccessfulSyncUtc());
+        }
+
+        [TestMethod]
         public void FormulaVerifierAcceptsExcelPercentageDisplayResult()
         {
             var snapshot = new WorkbookSnapshot

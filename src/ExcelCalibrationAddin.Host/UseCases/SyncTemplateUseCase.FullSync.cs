@@ -18,7 +18,8 @@ namespace ExcelCalibrationAddin.Host.UseCases
             var result = new TemplateSyncRunResult();
             try
             {
-                result.PendingUploadsSucceeded = UploadPendingTemplates();
+                result.PendingUploadsSucceeded = UploadPendingTemplates(out var pendingUploadFailures);
+                result.FailedCount += pendingUploadFailures;
                 var raw = await _syncClient.ListTemplatesAsync();
                 var root = JObject.Parse(raw);
                 var templates = root["data"] as JArray ?? new JArray();
@@ -65,8 +66,16 @@ namespace ExcelCalibrationAddin.Host.UseCases
                     }
                 }
 
-                _cacheRepository.SetPreference(LastSuccessfulSyncPreference, DateTime.UtcNow.ToString("o"));
-                result.Succeeded = true;
+                if (result.FailedCount == 0)
+                {
+                    _cacheRepository.SetPreference(LastSuccessfulSyncPreference, DateTime.UtcNow.ToString("o"));
+                    result.Succeeded = true;
+                }
+                else
+                {
+                    result.ErrorMessage = $"模板同步部分失败：{result.FailedCount} 个模板未能同步。";
+                }
+
                 return result;
             }
             catch (Exception ex)
@@ -84,8 +93,9 @@ namespace ExcelCalibrationAddin.Host.UseCases
             return DateTime.TryParse(raw, out value) ? value.ToUniversalTime() : (DateTime?)null;
         }
 
-        private int UploadPendingTemplates()
+        private int UploadPendingTemplates(out int failedCount)
         {
+            failedCount = 0;
             var pending = _cacheRepository.ListTemplatesBySyncStatus(
                 TemplateSyncStatus.PendingUpload,
                 TemplateSyncStatus.SyncFailed);
@@ -124,6 +134,7 @@ namespace ExcelCalibrationAddin.Host.UseCases
                 }
                 catch (Exception ex)
                 {
+                    failedCount++;
                     _cacheRepository.UpdateTemplateSyncStatus(template.ExactFingerprint, TemplateSyncStatus.SyncFailed, ex.Message);
                 }
             }

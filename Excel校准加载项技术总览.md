@@ -157,6 +157,7 @@ ThisAddIn_Startup
 
 - 远端保存成功：以远端回传数据更新本地 SQLite。
 - 远端不可用：写入本地 pending upload，不能丢失用户编辑。
+- 每日调度在距最近成功同步超过 24 小时时运行；云端登录成功后立即触发同步。部分模板或待上传记录失败时保留最后成功时间，后续启动可重试。
 - 同步状态和业务状态分开：业务状态为启用/停用/废止，同步状态为待上传/冲突/失败。
 - 冲突由用户选择保留本地、使用远端或另存；废止模板保留状态，不静默删除。
 
@@ -269,7 +270,7 @@ ThisAddIn_Startup
 
 配置 `Automation.Token` 后要求 `X-Excel-Calibration-Token`；带 `Origin` 的浏览器请求拒绝；生成用 `SemaphoreSlim(1,1)` 串行。影刀可通过 `tools/yingdao_excel.py` 等待加载项、工作簿、模板和生成规则就绪，默认最多约 60 秒。任务完成后按协议回传管理系统 `workbench/sync`。
 
-云端登录通过 `CloudLoginDialog`，Token 使用 DPAPI `CurrentUser` 加密保存为 `%LOCALAPPDATA%\ExcelCalibrationAddin\cloud-session.dat`。同步失败只轻提示和记日志，不阻断本地生成。
+云端登录通过 `CloudLoginDialog`，Token 使用 DPAPI `CurrentUser` 加密保存为 `%LOCALAPPDATA%\ExcelCalibrationAddin\cloud-session.dat`。登录后立即同步；同步失败只轻提示和记日志，不阻断本地生成，部分失败不推进最近成功同步时间。
 
 ## 9. 配置、数据和安全
 

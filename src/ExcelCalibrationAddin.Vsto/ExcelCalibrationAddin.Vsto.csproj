@@ -186,6 +186,9 @@
     <Compile Include="TemplateLibraryManagerDialog.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormulaRuleCatalogDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="SampleDataSelectionDialog.cs">
       <SubType>Form</SubType>
     </Compile>

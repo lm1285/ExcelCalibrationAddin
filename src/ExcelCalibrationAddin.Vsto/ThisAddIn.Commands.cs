@@ -261,10 +261,12 @@ namespace ExcelCalibrationAddin.Vsto
                     return resolved;
                 },
                 path => _facade.ExportDiagnostics(path, _lastGenerationState),
-                LoadGenerationConfiguration,
-                template => BeginEditSavedTemplate(template),
-                exactFingerprint => _facade.ListSampleDataVersions(exactFingerprint),
-                versionId => _facade.DeleteSampleDataVersion(versionId)))
+                 LoadGenerationConfiguration,
+                 template => BeginEditSavedTemplate(template),
+                 exactFingerprint => _facade.ListSampleDataVersions(exactFingerprint),
+                 versionId => _facade.DeleteSampleDataVersion(versionId),
+                 () => _facade.ListFormulaRuleDefinitions(),
+                 definition => _facade.SaveFormulaRuleDefinition(definition)))
             {
                 dialog.ShowDialog();
             }

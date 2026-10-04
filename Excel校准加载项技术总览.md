@@ -110,7 +110,8 @@ Excel 加载项入口和交互：
 - `CalibrationRibbon`：Ribbon 命令。
 - `CalibrationTaskPaneControl`：校准项、字段区域、模板操作和生成交互。
 - `RandomGenerationConfigurationDialog`：随机配置。
-- `TemplateLibraryManagerDialog`：模板库、同步和诊断包。
+- `TemplateLibraryManagerDialog`：模板库、同步、诊断包和公式规则库入口。
+- `FormulaRuleCatalogDialog`、`FormulaRuleEditorDialog`：公式规则定义、两输入受限结构化表达式、测试案例和生命周期状态编辑；复杂 `IF`/`VLOOKUP` 等公式仍保存为模板公式证据并依赖 Excel 重算。
 - `CloudLoginDialog`、`DailySyncScheduler`：云端登录和每日同步。
 - `ExcelGenerationTransaction`：Excel 状态保护、提交和回滚。
 
@@ -230,6 +231,8 @@ ThisAddIn_Startup
 
 生成和验证消费同一个行级规则对象。若公式依赖候选测量值，可在受控 Excel 试算中临时写入候选、重算、读取结果并无论成功失败都恢复；涉及宏、异步函数、外链或不可恢复副作用时使用隔离副本或拒绝。
 
+公式库采用“通用规则定义 + 模板公式证据”分层：规则定义保存版本、输入角色、结构化表达式、输出角色、单位、适用说明和测试案例；模板证据保存模板指纹、校准项、工作表/区域、A1/R1C1 公式、引用角色绑定和审核状态。`FormulaRuleCatalogService` 只负责受限表达式校验和案例试算；`TemplateFormulaEvidenceFactory` 复用现有 `TemplateFormulaParser` 采集公式证据。VSTO 的 `FormulaRuleCatalogDialog` 可从模板库管理窗口打开，当前编辑器限制为最多两个输入，支持草案、待审核、已批准和已废止状态。公式样本采集不代表规则已确认，只有审核后的定义才可进入后续规则计划。初期复用本地 SQLite 保存，公式规则不直接接入现有生成器，不实现通用 Excel 公式求值；动态公式仍以当前工作簿公式重算结果为准。
+
 ### 7.2 配置层级
 
 ```text
@@ -296,17 +299,42 @@ VSTO Release 安装包使用 `tools\publish_latest_addin.ps1` 生成。脚本会
 
 ## 11. 当前状态、维护热点和风险
 
-已具备的主要能力：Core 生成、指纹、配置、SQLite 缓存、同步客户端、本地服务、样例数据骨架、多区域位置模板、影刀服务/桥接和大量纯逻辑测试。当前构建 0 错误但有 1 个 `MSB3178` 警告；测试 201/202 通过。VSTO 与 Excel COM、影刀和云端行为仍必须以真实环境回归为准。
+已具备的主要能力：Core 生成、指纹、配置、SQLite 缓存、同步客户端、本地服务、样例数据骨架、多区域位置模板、公式规则库框架、公式规则编辑器、影刀服务/桥接和大量纯逻辑测试。2026-10-03 全套测试为 232 项中 231 项通过、1 项失败；失败为既有附属 MAX-MIN 约束未限制生成测量值离散范围，不能将生成链路标为全绿。`tools\verify.ps1` 的 Debug restore/build 已通过 0 warning、0 error；VSTO 与 Excel COM、影刀和云端行为仍必须以真实环境回归为准，当前 VSTO 定向构建在本机 ClickOnce 签名校验阶段还受缺少 `Microsoft.VisualStudio.Tools.Applications.Hosting` 环境依赖影响。
 
-重点大文件：
+### 11.1 代码定位路线
 
-- `MeasurementRuleDraftBuilder.cs`：约 2178 行。
-- `CalibrationTaskPaneControl.cs`：约 1652 行。
-- `GenerateMeasurementUseCase.cs`：约 1240 行。
-- `MeasurementRuleParameterResolver.cs`：约 1105 行。
-- `ThisAddIn.cs`：约 879 行。
+新增需求或排查缺陷时，先从触发入口定位，再沿调用关系向下追，不需要先通读整个仓库。典型路径为：
 
-新增业务不应继续堆入这些文件。目标拆分目录包括 `Host/Recognition`、`Host/Templates`、`Host/Generation`、`Host/ExcelInterop`、`Vsto/TaskPane` 和 VSTO 事件/状态控制器。
+`Vsto UI/事件 -> Host 用例/编排 -> Core 规则/数据 -> Excel 适配或持久化 -> 对应测试`
+
+| 问题或需求类型 | 首查入口 | 继续追踪 | 优先回归测试 |
+| --- | --- | --- | --- |
+| 加载项启动、Ribbon 命令、快捷键、任务窗格状态 | `src/ExcelCalibrationAddin.Vsto/ThisAddIn.cs`、`ThisAddIn.Commands.cs`、`ThisAddIn.EventRouting.cs` | `src/ExcelCalibrationAddin.Vsto/TaskPane/CalibrationTaskPaneControl.*.cs`、`src/ExcelCalibrationAddin.Host/Vsto/VstoAddinFacade.*.cs`、`PluginWorkflowOrchestrator.cs` | `ShortcutConfigurationTests.cs`；其余 UI/Excel 事件需 Excel 实机回归 |
+| 模板识别、重复区块、字段/行映射 | `src/ExcelCalibrationAddin.Host/UseCases/TemplateRecognitionUseCase.cs` | `src/ExcelCalibrationAddin.Host/Recognition/`、`Services/MeasurementRuleDraftBuilder*.cs`、`src/ExcelCalibrationAddin.Core/Services/FieldMatcher.cs` | `RepeatedBlockRecognitionTests.cs`、`AdditionalJudgementConstraintTests.cs` |
+| 公式、单位、误差/MPE、标准值和参数解析 | `src/ExcelCalibrationAddin.Host/Services/MeasurementRuleStructureAnalyzer*.cs`、`MeasurementRuleParameterResolver*.cs`、`TemplateFormulaParser*.cs` | `MeasurementRuleDraftBuilder*.cs`、`TemplateFieldDefinitionBuilder.cs`、`src/ExcelCalibrationAddin.Core/Services/ParameterValueParser.cs`、`NumberFormatInterpreter.cs` | `AdditionalJudgementConstraintTests.cs`、`PreviewWorkflowTests.cs`；历史边界用例也可能在 `CoreBehaviorTests.cs` |
+| 预览、候选值、趋势、重复性、生成校验 | `src/ExcelCalibrationAddin.Host/UseCases/GenerateMeasurementUseCase*.cs` | `src/ExcelCalibrationAddin.Host/Generation/`、`src/ExcelCalibrationAddin.Core/Services/MeasurementValueGenerator*.cs`、`MeasurementSeriesGenerator.cs`、`src/ExcelCalibrationAddin.Vsto/ExcelGenerationTransaction.cs` | `PreviewWorkflowTests.cs`、`MeasurementSeriesGeneratorTests.cs`、`AdditionalJudgementConstraintTests.cs` |
+| Excel 读取/写入、合并单元格、提交/回滚 | `src/ExcelCalibrationAddin.Host/Interop/` | `src/ExcelCalibrationAddin.Vsto/ExcelGenerationTransaction.cs`、`ExcelInteropSnapshotProvider`/`ExcelInteropWriter` 实现 | `InteropSnapshotTests.cs`；写回、撤销与 COM 生命周期需 Excel 实机回归 |
+| 模板保存、缓存、同步、冲突、待上传 | `src/ExcelCalibrationAddin.Host/Templates/`、`UseCases/SyncTemplateUseCase*.cs` | `src/ExcelCalibrationAddin.Core/Repositories/LocalTemplateRuleCacheRepository*.cs`、`Core/Services/TemplateSyncClient.cs` | `CoreBehaviorTests.cs` 中按 `Template`、`Sync`、`PendingUpload` 搜索相关用例 |
+| 样例数据、分布参考 | `src/ExcelCalibrationAddin.Host/UseCases/SampleDataUseCase.cs` | `src/ExcelCalibrationAddin.Core/Models/SampleDataModels.cs`、`Repositories/LocalTemplateRuleCacheRepository.SampleData.cs`、`Services/SampleDistributionService.cs` | `SampleDistributionServiceTests.cs` |
+| 多区域复制粘贴 | `src/ExcelCalibrationAddin.Vsto/MultiAreaCopyPaste.cs` | `src/ExcelCalibrationAddin.Core/Models/MultiAreaPositionTemplate.cs`、`Services/MultiAreaPositionTemplateStore.cs` | `MultiAreaPositionTemplateTests.cs`；Excel 撤销和回滚需实机回归 |
+| 影刀接口/本机桥接 | `src/ExcelCalibrationAddin.Vsto/YingdaoAutomationServer.cs`、`src/ExcelCalibrationAddin.AutomationBridge/Program.cs` | `src/ExcelCalibrationAddin.Host/Controllers/AddinWorkflowController.cs`、`VstoAddinFacade.cs` | 当前缺少接口集成测试，按技术总览 §10 执行环境回归 |
+
+快速搜索建议：先用 `rg -n "业务词或报错文本" src tests` 找实现与测试，再看命中方法的调用者；如果只知道用户操作，从 Ribbon/任务窗格入口往下追。测试名比 `CoreBehaviorTests.cs` 文件名更精准；只有没有专项测试时，再到该大文件搜索相近行为。
+
+### 11.2 当前维护热点
+
+代码按 Contracts、Core、Host、VSTO 和服务项目分层，Host 已有 `Recognition`、`Templates`、`Generation`、`Interop` 等职责目录，VSTO 也已拆出 `TaskPane` 与多个 `ThisAddIn.*.cs` partial 文件；整体分层方向合理，无需为了“看起来整齐”做全仓搬迁。
+
+截至 2026-10-02，按当前源码统计（排除 `bin/obj` 和生成的 Designer 文件），仍需优先控制的大文件包括：
+
+- `src/ExcelCalibrationAddin.Vsto/RandomGenerationConfigurationDialog.cs`：1263 行。
+- `src/ExcelCalibrationAddin.Host/UseCases/GenerateMeasurementUseCase.PreviewWorkflow.cs`：1167 行。
+- `src/ExcelCalibrationAddin.Host/Services/MeasurementRuleDraftBuilder.ResultRangeHelpers.cs`：874 行。
+- `src/ExcelCalibrationAddin.Vsto/TemplateLibraryManagerDialog.cs`：716 行。
+- `src/ExcelCalibrationAddin.Host/Controllers/AddinWorkflowController.cs`：705 行。
+- `tests/ExcelCalibrationAddin.Core.Tests/CoreBehaviorTests.cs`：约 5000 行，是回归用例索引的主要定位成本；优先把新用例放入对应专题测试文件，触碰旧用例时再逐步迁移，不做无关的大规模搬迁。
+
+这些数字是工作区盘点快照，不是静态保证；文件拆分后应重新统计。新增逻辑应优先放入已有职责目录/partial 文件；超过需求文档 §9.3 的文件规模目标时，先拆职责再叠加功能。
 
 主要技术风险：任意 Excel 公式无法安全本地求值；受控试算可能触发事件、外链或宏副作用；旧模板可能依赖已废弃的静态 MPE；`%FS` 和单位转换容易发生数量级错误；跨校准项关联可能出现环或无解；真实 Excel、撤销、COM 释放和任务窗格状态仍有回归风险。
 

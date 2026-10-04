@@ -28,6 +28,8 @@ namespace ExcelCalibrationAddin.Vsto
         private readonly Func<SavedTemplateInfo, bool> _editTemplate;
         private readonly Func<string, IReadOnlyList<SampleDataVersion>> _loadSampleVersions;
         private readonly Func<long, bool> _deleteSampleVersion;
+        private readonly Func<IReadOnlyList<FormulaRuleDefinition>> _loadFormulaRules;
+        private readonly Action<FormulaRuleDefinition> _saveFormulaRule;
         private readonly DataGridView _templateGrid = new DataGridView();
 
         private bool _loading;
@@ -45,7 +47,9 @@ namespace ExcelCalibrationAddin.Vsto
             Func<GenerationConfiguration> loadGlobalGenerationConfiguration,
             Func<SavedTemplateInfo, bool> editTemplate,
             Func<string, IReadOnlyList<SampleDataVersion>> loadSampleVersions,
-            Func<long, bool> deleteSampleVersion)
+            Func<long, bool> deleteSampleVersion,
+            Func<IReadOnlyList<FormulaRuleDefinition>> loadFormulaRules,
+            Action<FormulaRuleDefinition> saveFormulaRule)
         {
             _loadTemplates = loadTemplates ?? throw new ArgumentNullException(nameof(loadTemplates));
             _updateTemplateStatus = updateTemplateStatus ?? throw new ArgumentNullException(nameof(updateTemplateStatus));
@@ -60,6 +64,8 @@ namespace ExcelCalibrationAddin.Vsto
             _editTemplate = editTemplate ?? throw new ArgumentNullException(nameof(editTemplate));
             _loadSampleVersions = loadSampleVersions ?? throw new ArgumentNullException(nameof(loadSampleVersions));
             _deleteSampleVersion = deleteSampleVersion ?? throw new ArgumentNullException(nameof(deleteSampleVersion));
+            _loadFormulaRules = loadFormulaRules ?? throw new ArgumentNullException(nameof(loadFormulaRules));
+            _saveFormulaRule = saveFormulaRule ?? throw new ArgumentNullException(nameof(saveFormulaRule));
 
             InitializeLayout();
             LoadTemplates();
@@ -167,6 +173,14 @@ namespace ExcelCalibrationAddin.Vsto
             };
             resetConfigButton.Click += ResetConfigurationButton_Click;
 
+            var formulaButton = new Button
+            {
+                Text = "公式规则",
+                Location = new Point(968, 366),
+                Size = new Size(100, 30)
+            };
+            formulaButton.Click += FormulaButton_Click;
+
             var closeButton = new Button
             {
                 Text = "关闭",
@@ -184,8 +198,17 @@ namespace ExcelCalibrationAddin.Vsto
             Controls.Add(sampleButton);
             Controls.Add(configButton);
             Controls.Add(resetConfigButton);
+            Controls.Add(formulaButton);
             Controls.Add(closeButton);
             CancelButton = closeButton;
+        }
+
+        private void FormulaButton_Click(object sender, EventArgs e)
+        {
+            using (var dialog = new FormulaRuleCatalogDialog(_loadFormulaRules, _saveFormulaRule))
+            {
+                dialog.ShowDialog(this);
+            }
         }
 
         private static DataGridViewTextBoxColumn CreateTextColumn(string headerText, int width, bool readOnly)

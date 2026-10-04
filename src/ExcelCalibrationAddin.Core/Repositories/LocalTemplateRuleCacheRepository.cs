@@ -44,6 +44,8 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 command.ExecuteNonQuery();
                 command.CommandText = Services.LocalRuleCacheSchema.CreateSampleDataTables;
                 command.ExecuteNonQuery();
+                command.CommandText = Services.LocalRuleCacheSchema.CreateFormulaCatalogTables;
+                command.ExecuteNonQuery();
                 command.CommandText = "PRAGMA foreign_keys = ON;";
                 command.ExecuteNonQuery();
             }

@@ -59,5 +59,24 @@ CREATE TABLE IF NOT EXISTS SampleDataPoint (
 CREATE INDEX IF NOT EXISTS IX_SampleDataVersion_Template ON SampleDataVersion(TemplateFingerprint, CreatedAt);
 CREATE INDEX IF NOT EXISTS IX_TemplateSampleData_Version ON TemplateSampleData(VersionId);
 CREATE INDEX IF NOT EXISTS IX_SampleDataPoint_Item ON SampleDataPoint(SampleDataId, PointIndex);";
+
+        public const string CreateFormulaCatalogTables = @"
+CREATE TABLE IF NOT EXISTS formula_rule_definitions (
+    RuleId TEXT NOT NULL,
+    Version INTEGER NOT NULL,
+    Status INTEGER NOT NULL,
+    DefinitionJson TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL,
+    PRIMARY KEY (RuleId, Version)
+);
+CREATE TABLE IF NOT EXISTS template_formula_evidence (
+    EvidenceId TEXT PRIMARY KEY,
+    TemplateFingerprint TEXT NOT NULL,
+    CalibrationItemKey TEXT NOT NULL DEFAULT '',
+    ReviewStatus INTEGER NOT NULL DEFAULT 0,
+    EvidenceJson TEXT NOT NULL,
+    CapturedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_FormulaEvidence_TemplateItem ON template_formula_evidence(TemplateFingerprint, CalibrationItemKey);";
     }
 }

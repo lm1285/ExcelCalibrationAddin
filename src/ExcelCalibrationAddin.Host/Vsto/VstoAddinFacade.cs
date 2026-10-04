@@ -497,6 +497,16 @@ namespace ExcelCalibrationAddin.Host.Vsto
             return _bootstrapper.LocalTemplateRuleCacheRepository.DeleteTemplate(exactFingerprint);
         }
 
+        public IReadOnlyList<FormulaRuleDefinition> ListFormulaRuleDefinitions()
+        {
+            return _bootstrapper.LocalTemplateRuleCacheRepository.ListFormulaRuleDefinitions();
+        }
+
+        public void SaveFormulaRuleDefinition(FormulaRuleDefinition definition)
+        {
+            _bootstrapper.LocalTemplateRuleCacheRepository.SaveFormulaRuleDefinition(definition);
+        }
+
         public int UploadPendingTemplates()
         {
             return _bootstrapper.TemplatePendingUploadService.UploadPendingTemplates();

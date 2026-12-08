@@ -14,6 +14,62 @@ namespace ExcelCalibrationAddin.Core.Tests
     public sealed class InteropSnapshotTests
     {
         [TestMethod]
+        public void TruncatedScanCannotAuthorizeMissingItems()
+        {
+            using (var workbook = new FakeWorkbook())
+            {
+                workbook.ActiveSheet.UsedRowCount = 250;
+                var snapshot = new ExcelInteropSnapshotProvider(workbook).Capture();
+                Assert.AreEqual(200, snapshot.Sheets[0].Cells.Max(cell => cell.Row));
+                StringAssert.Contains(snapshot.MatchEvidenceDiagnostic, "未扫描项目");
+            }
+        }
+
+        [TestMethod]
+        public void StructuralRecognitionProviderDoesNotWaitForExcelCalculation()
+        {
+            using (var workbook = new FakeWorkbook())
+            {
+                workbook.Application.CalculationState = 1;
+                var snapshot = new ExcelInteropSnapshotProvider(workbook, null, calculateBeforeCapture: false).Capture();
+                Assert.IsNotNull(snapshot);
+                Assert.AreEqual(0, workbook.Application.CalculateCalls,
+                    "结构识别不应调用生成阶段的 Excel.Calculate 等待门禁。");
+            }
+        }
+
+        [TestMethod]
+        public void SparseCrossingReferencesDoNotReadHugeBoundingRectangle()
+        {
+            var merge = typeof(ExcelInteropSnapshotProvider).GetMethod("MergeRanges",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            var ranges = new List<CellRange>
+            {
+                new CellRange { SheetName = "Sheet1", StartRow = 1, EndRow = 4096, StartColumn = 1, EndColumn = 1 },
+                new CellRange { SheetName = "Sheet1", StartRow = 1, EndRow = 1, StartColumn = 1, EndColumn = 4096 }
+            };
+            var result = (List<CellRange>)merge.Invoke(null, new object[] { ranges });
+            Assert.IsTrue(result.Sum(r => (long)(r.EndRow - r.StartRow + 1) * (r.EndColumn - r.StartColumn + 1)) <= 8192);
+        }
+
+        [TestMethod]
+        public void CrossingCaptureRangesReturnOneEntryPerCell()
+        {
+            using (var workbook = new FakeWorkbook())
+            {
+                var provider = new ExcelInteropSnapshotProvider(workbook, calculateBeforeCapture: false);
+                var snapshot = provider.Capture(new[]
+                {
+                    new CellRange { SheetName = "Sheet1", StartRow = 3, EndRow = 9, StartColumn = 2, EndColumn = 2 },
+                    new CellRange { SheetName = "Sheet1", StartRow = 8, EndRow = 8, StartColumn = 1, EndColumn = 6 }
+                });
+                var cells = snapshot.Sheets.Single().Cells;
+                Assert.AreEqual(12, cells.Count);
+                Assert.AreEqual("0.0", cells.Single(cell => cell.Row == 8 && cell.Column == 2).NumberFormat);
+            }
+        }
+
+        [TestMethod]
         public void UnsavedPrecisionChangePreservesPersistedFingerprintAndBlankMerges()
         {
             using (var workbook = new FakeWorkbook())
@@ -31,6 +87,24 @@ namespace ExcelCalibrationAddin.Core.Tests
                 Assert.AreEqual(builder.Build(saved).FuzzyFingerprint, builder.Build(current).FuzzyFingerprint);
                 Assert.IsTrue(workbook.ActiveSheet.MergeStateReads < 200,
                     "Rows without merges should be skipped instead of querying all 1200 cells.");
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void MixedNumberFormatsAreReadPerCell(bool captureSelectedRanges)
+        {
+            using (var workbook = new FakeWorkbook())
+            {
+                var provider = new ExcelInteropSnapshotProvider(workbook);
+                var snapshot = captureSelectedRanges
+                    ? provider.Capture(new[] { new CellRange
+                        { SheetName = "Sheet1", StartRow = 8, EndRow = 8, StartColumn = 2, EndColumn = 3 } })
+                    : provider.Capture();
+                var cells = snapshot.Sheets.Single().Cells;
+                Assert.AreEqual("0.0", cells.Single(cell => cell.Row == 8 && cell.Column == 2).NumberFormat);
+                Assert.AreEqual("General", cells.Single(cell => cell.Row == 8 && cell.Column == 3).NumberFormat);
             }
         }
 
@@ -96,7 +170,9 @@ namespace ExcelCalibrationAddin.Core.Tests
 
         public sealed class FakeApplication
         {
-            public int CalculationState => 0;
+            public int CalculationState { get; set; }
+            public int CalculateCalls { get; private set; }
+            public void Calculate() { CalculateCalls++; }
         }
 
         public sealed class FakePageSetup
@@ -118,7 +194,8 @@ namespace ExcelCalibrationAddin.Core.Tests
             public FakeCells Cells { get; }
             public FakeRanges Range { get; }
             public FakePageSetup PageSetup { get; } = new FakePageSetup();
-            public FakeRange UsedRange => new FakeRange(this, 1, 1, 40, 30);
+            public int UsedRowCount { get; set; } = 40;
+            public FakeRange UsedRange => new FakeRange(this, 1, 1, UsedRowCount, 30);
             public List<CellRange> Merges { get; } = new List<CellRange>
             {
                 new CellRange { SheetName = "Sheet1", StartRow = 10, EndRow = 10, StartColumn = 10, EndColumn = 12 },
@@ -129,8 +206,17 @@ namespace ExcelCalibrationAddin.Core.Tests
         public sealed class FakeCells
         {
             private readonly FakeSheet _sheet;
-            public FakeCells(FakeSheet sheet) => _sheet = sheet;
-            public FakeRange this[int row, int column] => new FakeRange(_sheet, row, column, row, column);
+            private readonly int _startRow;
+            private readonly int _startColumn;
+            public FakeCells(FakeSheet sheet, int startRow = 1, int startColumn = 1)
+            {
+                _sheet = sheet;
+                _startRow = startRow;
+                _startColumn = startColumn;
+            }
+            public FakeRange this[int row, int column] =>
+                new FakeRange(_sheet, _startRow + row - 1, _startColumn + column - 1,
+                    _startRow + row - 1, _startColumn + column - 1);
         }
 
         public sealed class FakeRanges
@@ -164,10 +250,13 @@ namespace ExcelCalibrationAddin.Core.Tests
             public int EndColumn { get; }
             public FakeCount Rows => new FakeCount { Count = EndRow - Row + 1 };
             public FakeCount Columns => new FakeCount { Count = EndColumn - Column + 1 };
-            public object Value2 => ReadValues(false);
+            public object Value2 => ReadValues();
             public object Formula => Value2;
             public object FormulaR1C1 => Value2;
-            public object NumberFormat => ReadValues(true);
+            public FakeCells Cells => new FakeCells(_sheet, Row, Column);
+            public object NumberFormat => Row == 8 && Column == 2 && EndRow == 8 && EndColumn == 2
+                ? _sheet.MeasurementFormat
+                : Row <= 8 && EndRow >= 8 && Column <= 2 && EndColumn >= 2 ? (object)DBNull.Value : "General";
             public object Text => null;
 
             public bool? MergeCells
@@ -194,7 +283,7 @@ namespace ExcelCalibrationAddin.Core.Tests
                 }
             }
 
-            private object ReadValues(bool formats)
+            private object ReadValues()
             {
                 var values = new object[Rows.Count + 1, Columns.Count + 1];
                 for (var row = 1; row <= Rows.Count; row++)
@@ -203,9 +292,7 @@ namespace ExcelCalibrationAddin.Core.Tests
                     {
                         var sheetRow = Row + row - 1;
                         var sheetColumn = Column + column - 1;
-                        values[row, column] = formats
-                            ? (sheetRow == 8 && sheetColumn == 2 ? _sheet.MeasurementFormat : "General")
-                            : sheetRow == 1 && sheetColumn == 1 ? (object)"Calibration"
+                        values[row, column] = sheetRow == 1 && sheetColumn == 1 ? (object)"Calibration"
                             : sheetRow == 8 && sheetColumn == 2 ? 1.2345 : null;
                     }
                 }

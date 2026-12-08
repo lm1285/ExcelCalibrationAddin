@@ -23,10 +23,17 @@ namespace ExcelCalibrationAddin.Host.UseCases
 
             foreach (var rule in normalizedRules)
             {
+                if (rule.RequirementOperator == TechnicalRequirementOperator.None)
+                    rule.RequirementOperator = GenerationRuleValidator.InferOperatorFromResultFormula(rule);
                 NormalizeMpeScaleForFormula(rule);
+                ResolveTwoInputStandardValue(rule, snapshot);
             }
 
             var enabledRules = normalizedRules;
+            var invalidRequiredRule = enabledRules.FirstOrDefault(rule => !GenerationRuleValidator.IsNonNumericRule(rule) &&
+                !IsGenerationReady(rule, snapshot));
+            if (invalidRequiredRule != null)
+                throw new InvalidOperationException($"“{GenerationRuleValidator.ResolveRuleName(invalidRequiredRule)}”缺少本轮有效的标准值、技术要求或测量映射，整表未提交。");
             normalizedRules = enabledRules
                 .Where(rule => IsGenerationReady(rule, snapshot))
                 .ToList();
@@ -51,6 +58,12 @@ namespace ExcelCalibrationAddin.Host.UseCases
 
         private static bool IsGenerationReady(MeasurementRule rule, WorkbookSnapshot snapshot)
         {
+            if (MeasurementRuleSemantics.IsCalibrationCurve(rule))
+                return GenerationRuleValidator.HasValidRange(rule.TargetRange) &&
+                    rule.TemplateDefinition?.Regions?.Any(region => region?.Role == TemplateRegionRole.CurveStandardSeries &&
+                        GenerationRuleValidator.HasValidRange(region.Range)) == true;
+            if (MeasurementRuleSemantics.IsDirectLimit(rule))
+                return GenerationRuleValidator.HasValidRange(rule.TargetRange) && rule.FixedMpe > 0;
             if (GenerationRuleValidator.IsNonNumericRule(rule))
             {
                 return false;
@@ -71,7 +84,7 @@ namespace ExcelCalibrationAddin.Host.UseCases
                     rule.FixedMpe.Value > 0;
             }
 
-            if (GenerationRuleValidator.IsRepeatabilityRule(rule))
+            if (GenerationRuleValidator.IsRepeatabilityGenerationRule(rule))
             {
                 return rule != null &&
                     GenerationRuleValidator.HasValidRange(rule.TargetRange) &&
@@ -151,10 +164,9 @@ namespace ExcelCalibrationAddin.Host.UseCases
 
             foreach (var rule in normalizedRules)
             {
-                var preview = GeneratePreview(rule, snapshot, session);
-                previews.Add(preview);
+                previews.Add(GenerateConfiguredPreview(rule, snapshot, session, false));
             }
-
+            CrossItemRelationRuntimeValidator.Validate(normalizedRules, previews, snapshot);
             return previews;
         }
 
@@ -165,11 +177,26 @@ namespace ExcelCalibrationAddin.Host.UseCases
 
             foreach (var rule in normalizedRules)
             {
-                var preview = GeneratePreResolvedPreview(rule, snapshot, session);
-                previews.Add(preview);
+                previews.Add(GenerateConfiguredPreview(rule, snapshot, session, true));
             }
-
+            CrossItemRelationRuntimeValidator.Validate(normalizedRules, previews, snapshot);
             return previews;
+        }
+
+        private RulePreview GenerateConfiguredPreview(MeasurementRule rule, WorkbookSnapshot snapshot,
+            MeasurementGenerationSession session, bool preResolved)
+        {
+            var inherited = _generationConfiguration;
+            try
+            {
+                var resolved = GenerationConfigurationResolver.Resolve(inherited, null, rule.GenerationSettings);
+                _generationConfiguration = resolved.Configuration;
+                var preview = preResolved ? GeneratePreResolvedPreview(rule, snapshot, session) : GeneratePreview(rule, snapshot, session);
+                preview.ConfigurationSnapshot = resolved.Snapshot;
+                preview.ConfigurationSources = resolved.Sources;
+                return preview;
+            }
+            finally { _generationConfiguration = inherited; }
         }
 
         private RulePreview GeneratePreResolvedPreview(MeasurementRule rule, WorkbookSnapshot snapshot, MeasurementGenerationSession session)
@@ -193,6 +220,10 @@ namespace ExcelCalibrationAddin.Host.UseCases
             var writableFailureReason = writableCells?.Count > 0
                 ? null
                 : writableResolution.FailureReason;
+            if (MeasurementRuleSemantics.IsCalibrationCurve(rule))
+                return GenerateCalibrationCurvePreview(rule, snapshot, session, writableCells, writableFailureReason);
+            if (MeasurementRuleSemantics.IsDirectLimit(rule))
+                return GenerateDirectLimitPreview(rule, writableCells, session);
             if (GenerationRuleValidator.IsAlarmRule(rule))
             {
                 GenerationRuleValidator.ValidateAlarmRule(rule, writableCellCount, writableFailureReason);
@@ -202,10 +233,10 @@ namespace ExcelCalibrationAddin.Host.UseCases
             if (GenerationRuleValidator.IsUpperLimitRule(rule))
             {
                 GenerationRuleValidator.ValidateUpperLimitRule(rule, writableCellCount, writableFailureReason);
-                return GenerateUpperLimitPreview(rule, writableCells);
+                return GenerateUpperLimitPreview(rule, writableCells, session);
             }
 
-            if (GenerationRuleValidator.IsRepeatabilityRule(rule))
+            if (GenerationRuleValidator.IsRepeatabilityGenerationRule(rule))
             {
                 GenerationRuleValidator.ValidateRepeatabilityRule(rule, writableCellCount, writableFailureReason);
                 var preview = GenerateRepeatabilityPreview(rule, writableCells, session);
@@ -289,6 +320,9 @@ namespace ExcelCalibrationAddin.Host.UseCases
                 throw new RepeatabilityVerificationException(
                     $"“{GenerationRuleValidator.ResolveRuleName(rule)}”在当前误差列精度下无法生成非零重复性误差。");
             }
+
+            if (rule.ErrorFormula?.HasFormula == true)
+                ValidateGeneratedErrors(rule, standardValue, roundedValues);
 
             return new RulePreview
             {
@@ -379,7 +413,8 @@ namespace ExcelCalibrationAddin.Host.UseCases
 
         private RulePreview GenerateUpperLimitPreview(
             MeasurementRule rule,
-            IReadOnlyList<CellAddress> writableCells)
+            IReadOnlyList<CellAddress> writableCells,
+            MeasurementGenerationSession session)
         {
             var upperLimit = Math.Abs(rule.FixedMpe.GetValueOrDefault());
             var pattern = MpeValuePatternCodec.Parse(rule.MpeSource?.ValuePattern);
@@ -390,17 +425,15 @@ namespace ExcelCalibrationAddin.Host.UseCases
             {
                 upperLimit /= pattern.ScaleFactor;
             }
-            var decimalPlaces = rule.FormatRule?.DecimalPlaces ?? 2;
             var orderedCells = (writableCells ?? Array.Empty<CellAddress>())
                 .OrderBy(cell => cell.Row)
                 .ThenBy(cell => cell.Column)
                 .ToList();
+            var decimalPlaces = ResolveDecimalPlaces(session, rule, orderedCells);
             var rawValues = _seriesGenerator.GenerateResponseTimeValues(
                 upperLimit,
                 GenerationRuleValidator.ResolveUpperLimitOperator(rule),
-                orderedCells.Count,
-                decimalPlaces,
-                _generationConfiguration);
+                decimalPlaces);
 
             if (rawValues.Count == 0)
             {
@@ -411,7 +444,7 @@ namespace ExcelCalibrationAddin.Host.UseCases
             {
                 Rule = rule,
                 TargetRange = rule.TargetRange,
-                DisplayValues = MeasurementSeriesGenerator.FormatValues(rawValues, decimalPlaces),
+                DisplayValues = BuildGenerationResult(rawValues, decimalPlaces, 0).DisplayValues,
                 RawValues = rawValues,
                 WritableCells = CloneCellAddresses(orderedCells)
             };
@@ -450,6 +483,8 @@ namespace ExcelCalibrationAddin.Host.UseCases
             IReadOnlyList<CellAddress> writableCells,
             MeasurementGenerationSession session)
         {
+            if (rule.RowMappings.Any(mapping => mapping?.MeasurementCells.Select(cell => cell.Row).Distinct().Count() > 1))
+                return GenerateLogicalMappedPreview(rule, generator, snapshot, session);
             var targetRows = writableCells
                 .Select(cell => cell.Row)
                 .Distinct()
@@ -458,7 +493,7 @@ namespace ExcelCalibrationAddin.Host.UseCases
             var manualStandardValuesByPoint = GetManualStandardValuesByPoint(rule);
             var standardValuesByRow = HasManualStandardMode(rule)
                 ? new Dictionary<int, double>()
-                : ResolveStandardValuesByRow(snapshot, rule.StandardValueSource?.Range, targetRows);
+                : ResolveEffectiveStandardValuesByRow(snapshot, rule, targetRows);
             if (HasManualStandardMode(rule))
             {
                 if (manualStandardValuesByPoint.Keys.All(pointIndex => pointIndex > targetRows.Count))

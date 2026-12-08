@@ -11,6 +11,7 @@ namespace ExcelCalibrationAddin.Core.Models
         public int RowCount { get; set; }
         public int ColumnCount { get; set; }
         public List<List<string>> Formulas { get; set; } = new List<List<string>>();
+        public List<List<string>> NumberFormats { get; set; } = new List<List<string>>();
     }
 
     public sealed class MultiAreaPosition
@@ -20,6 +21,7 @@ namespace ExcelCalibrationAddin.Core.Models
         public int RowCount { get; set; }
         public int ColumnCount { get; set; }
         public List<List<string>> Formulas { get; set; } = new List<List<string>>();
+        public List<List<string>> NumberFormats { get; set; } = new List<List<string>>();
     }
 
     public sealed class MultiAreaPositionTemplate
@@ -70,7 +72,8 @@ namespace ExcelCalibrationAddin.Core.Models
                         ColumnCount = item.ColumnCount,
                         Formulas = (item.Formulas ?? new List<List<string>>())
                             .Select(row => row?.ToList() ?? new List<string>())
-                            .ToList()
+                            .ToList(),
+                        NumberFormats = (item.NumberFormats ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList()
                     })
                     .OrderBy(item => item.RowOffset)
                     .ThenBy(item => item.ColumnOffset)
@@ -93,7 +96,9 @@ namespace ExcelCalibrationAddin.Core.Models
                 StartRow = checked(anchorRow + item.RowOffset),
                 StartColumn = checked(anchorColumn + item.ColumnOffset),
                 RowCount = item.RowCount,
-                ColumnCount = item.ColumnCount
+                ColumnCount = item.ColumnCount,
+                Formulas = (item.Formulas ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList(),
+                NumberFormats = (item.NumberFormats ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList()
             }).ToList();
         }
 
@@ -127,6 +132,9 @@ namespace ExcelCalibrationAddin.Core.Models
                 {
                     throw new InvalidOperationException("位置模板中的公式矩阵与区域尺寸不一致。");
                 }
+                if (area.NumberFormats != null && area.NumberFormats.Count > 0 &&
+                    (area.NumberFormats.Count != area.RowCount || area.NumberFormats.Any(row => row == null || row.Count != area.ColumnCount)))
+                    throw new InvalidOperationException("位置模板中的格式矩阵与区域尺寸不一致。");
 
             }
 
@@ -157,7 +165,8 @@ namespace ExcelCalibrationAddin.Core.Models
                     ColumnOffset = item.ColumnOffset,
                     RowCount = item.RowCount,
                     ColumnCount = item.ColumnCount,
-                    Formulas = (item.Formulas ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList()
+                    Formulas = (item.Formulas ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList(),
+                    NumberFormats = (item.NumberFormats ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList()
                 }).ToList()
             };
         }
@@ -170,7 +179,8 @@ namespace ExcelCalibrationAddin.Core.Models
                 StartColumn = item.StartColumn,
                 RowCount = item.RowCount,
                 ColumnCount = item.ColumnCount,
-                Formulas = (item.Formulas ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList()
+                Formulas = (item.Formulas ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList(),
+                NumberFormats = (item.NumberFormats ?? new List<List<string>>()).Select(row => row?.ToList() ?? new List<string>()).ToList()
             };
         }
 

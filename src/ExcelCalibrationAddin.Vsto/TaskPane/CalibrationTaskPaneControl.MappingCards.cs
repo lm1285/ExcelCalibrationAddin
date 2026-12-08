@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using ExcelCalibrationAddin.Contracts;
 using ExcelCalibrationAddin.Host.ViewModels;
+using ExcelCalibrationAddin.Core.Services;
 
 namespace ExcelCalibrationAddin.Vsto.TaskPane
 {
@@ -35,11 +36,15 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		// panes scroll horizontally and hides the second field column.
 		int num = ((_mappingCards.Width <= 0) ? 120 : Math.Max(120, _mappingCards.Width - 8));
 		bool isCollapsed = _collapsedCalibrationRows.Contains(rowIndex);
+		const int headerHeight = 70;
 		int standardPanelHeight = CalculateStandardValuePanelHeight(GetRule(rowIndex));
-		int fieldTop = 50 + standardPanelHeight;
+		int fieldTop = headerHeight + standardPanelHeight;
 		int additionalCount = GetRule(rowIndex)?.AdditionalJudgementConstraints?.Count ?? 0;
-		int additionalRows = additionalCount * 2;
-		int fieldGridHeight = 210 + additionalRows * 42;
+		var fields = BuildFieldCatalog(mapping, rowIndex);
+		var visibleFields = fields.Where(field => field.Item3 != null &&
+			(field.Item2 != "Uncertainty" || !CanHideUnusedUncertainty(GetRule(rowIndex)))).ToList();
+		int gridRows = (visibleFields.Count + 1) / 2 + 1;
+		int fieldGridHeight = gridRows * 42;
 		int statusTop = fieldTop + fieldGridHeight + 6;
 		Panel panel = new Panel
 		{
@@ -47,7 +52,7 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 			BorderStyle = BorderStyle.None,
 			Margin = new Padding(0, 0, 0, 10),
 			Padding = new Padding(12),
-			Size = new Size(num, isCollapsed ? 42 : fieldTop + fieldGridHeight + 12)
+			Size = new Size(num, isCollapsed ? headerHeight : fieldTop + fieldGridHeight + 12)
 		};
 		panel.Paint += MappingCard_Paint;
 		CheckBox checkBox = new CheckBox
@@ -66,7 +71,7 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 			ForeColor = Color.FromArgb(24, 24, 27),
 			Text = string.IsNullOrWhiteSpace(mapping.ProjectName) ? "未命名项目" : mapping.ProjectName
 		};
-		label.SetBounds(32, 10, panel.Width - 112, 24);
+		label.SetBounds(32, 10, Math.Max(100, panel.Width - 170), 24);
 		label.Tag = rowIndex;
 		label.Click += CalibrationCardHeader_Click;
 		if (!_featuresBlocked)
@@ -88,6 +93,24 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		};
 		enabledToggle.SetBounds(panel.Width - 70, 10, 34, 22);
 		enabledToggle.CheckedChanged += CalibrationItemEnabled_CheckedChanged;
+		Label textDescriptionLabel = new Label
+		{
+			AutoSize = false,
+			Font = new Font("Microsoft YaHei UI", 8f),
+			ForeColor = Color.FromArgb(84, 84, 88),
+			Text = "是否为文本",
+			TextAlign = ContentAlignment.MiddleRight
+		};
+		textDescriptionLabel.SetBounds(panel.Width - 136, 38, 64, 20);
+		ExcelToggleSwitch textDescriptionToggle = new ExcelToggleSwitch
+		{
+			Checked = MeasurementRuleSemantics.IsTextDescription(GetRule(rowIndex)),
+			Enabled = !_featuresBlocked,
+			Name = "textDescriptionToggle",
+			Tag = rowIndex
+		};
+		textDescriptionToggle.SetBounds(panel.Width - 70, 38, 34, 22);
+		textDescriptionToggle.CheckedChanged += CalibrationItemTextDescription_CheckedChanged;
 		Panel collapseIndicator = new Panel
 		{
 			Cursor = Cursors.Hand,
@@ -101,59 +124,88 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		};
 		collapseIndicator.Click += CalibrationCardHeader_Click;
 		Control control = CreateStandardValuePanel(rowIndex, panel.Width - 24);
-		control.SetBounds(12, 40, panel.Width - 24, standardPanelHeight);
+		control.SetBounds(12, headerHeight, panel.Width - 24, standardPanelHeight);
 		TableLayoutPanel tableLayoutPanel = new TableLayoutPanel
 		{
 			BackColor = panel.BackColor,
 			ColumnCount = 2,
-			RowCount = 5 + additionalRows,
+			RowCount = gridRows,
 			Margin = Padding.Empty,
 			Padding = Padding.Empty
 		};
 		tableLayoutPanel.SetBounds(12, fieldTop, panel.Width - 24, fieldGridHeight);
 		tableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
 		tableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-		for (int i = 0; i < 5 + additionalRows; i++)
+		for (int i = 0; i < gridRows; i++)
 		{
 			tableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
 		}
-		AddFieldStatus(tableLayoutPanel, rowIndex, 0, 0, "项目区域", "Section", mapping.SectionRange);
-		AddFieldStatus(tableLayoutPanel, rowIndex, 1, 0, "设定值", "Setpoint", mapping.SetpointValueRange);
-		AddFieldStatus(tableLayoutPanel, rowIndex, 0, 1, "标准值", "Standard", mapping.StandardValueRange);
-		AddFieldStatus(tableLayoutPanel, rowIndex, 1, 1, "测量值", "Measurement", mapping.MeasurementValueRange);
-		AddFieldStatus(
-			tableLayoutPanel,
-			rowIndex,
-			0,
-			2,
-			"平均值",
-			"Average",
-			mapping.AverageValueRange);
-		AddFieldStatus(
-			tableLayoutPanel,
-			rowIndex,
-			1,
-			2,
-			ErrorFormulaClassifier.IsMaximumError(GetRule(rowIndex)) ? "最大误差" : "误差",
-			"Error",
-			mapping.ErrorValueRange);
-		AddFieldStatus(tableLayoutPanel, rowIndex, 0, 3, "技术要求", "Requirement", mapping.TechnicalRequirementRange);
-		AddFieldStatus(tableLayoutPanel, rowIndex, 1, 3, "不确定度", "Uncertainty", mapping.UncertaintyRange);
-		AddFieldStatus(tableLayoutPanel, rowIndex, 0, 4, "量程", "Range", mapping.RangeValueRange);
-		AddFieldStatus(tableLayoutPanel, rowIndex, 1, 4, "结论", "Result", mapping.ResultRange);
-		for (int i = 0; i < additionalCount; i++)
+		for (int i = 0; i < visibleFields.Count; i++)
+			AddFieldStatus(tableLayoutPanel, rowIndex, i % 2, i / 2, visibleFields[i].Item1, visibleFields[i].Item2, visibleFields[i].Item3);
+		var addField = CreateActionButton("添加 / 高级字段…");
+		addField.Dock = DockStyle.Fill;
+		addField.AccessibleName = "选择字段角色并捕捉 Excel 当前选区";
+		addField.Enabled = !_featuresBlocked;
+		addField.Click += delegate
 		{
-			var constraint = GetRule(rowIndex)?.AdditionalJudgementConstraints?[i];
-			int row = 5 + i;
-			AddFieldStatus(tableLayoutPanel, rowIndex, 0, row, "误差" + (i + 2), "AdditionalError" + i, constraint?.ErrorSource?.Range);
-			AddFieldStatus(tableLayoutPanel, rowIndex, 1, row, "MPE" + (i + 2), "AdditionalMpe" + i, constraint?.MpeSource?.Range);
-		}
-		int resultRow = 5 + additionalCount;
-		for (int i = 0; i < additionalCount; i++)
+			var menu = new ContextMenuStrip();
+			foreach (var field in fields)
+			{
+				var selectedField = field;
+				var item = new ToolStripMenuItem(field.Item1 + (field.Item3 == null ? "（捕捉当前选区）" : "（重新捕捉）"));
+				item.Click += delegate { ApplyActiveSelectionToField(rowIndex, selectedField.Item2, false); BindMappings(); };
+				menu.Items.Add(item);
+			}
+			menu.Items.Add(new ToolStripSeparator());
+			var addJudgement = new ToolStripMenuItem("误差 / 最大误差区域（新增判据）");
+			addJudgement.Click += delegate
+			{
+				var index = GetRule(rowIndex)?.AdditionalJudgementConstraints?.Count ?? 0;
+				ApplyActiveSelectionToField(rowIndex, "AdditionalError" + index, false);
+				BindMappings();
+			};
+			menu.Items.Add(addJudgement);
+			menu.Show(addField, new Point(0, addField.Height));
+		};
+		var editConfiguration = new ToolStripMenuItem("本校准项随机配置…");
+		editConfiguration.Click += delegate
 		{
-			var constraint = GetRule(rowIndex)?.AdditionalJudgementConstraints?[i];
-			AddFieldStatus(tableLayoutPanel, rowIndex, 0, resultRow++, "结论" + (i + 2), "AdditionalResult" + i, constraint?.ResultSource?.Range);
-		}
+			var inherited = GetAppliedGenerationConfiguration();
+			var current = GenerationConfigurationResolver.Resolve(inherited, null, GetRule(rowIndex).GenerationSettings);
+			using (var dialog = new RandomGenerationConfigurationDialog(current.Configuration))
+			{
+				if (dialog.ShowDialog() != DialogResult.OK) return;
+				GetRule(rowIndex).GenerationSettings = GenerationConfigurationResolver.Difference(inherited, dialog.Configuration);
+				NotifyGenerationStateChanged();
+				BindMappings();
+			}
+		};
+		var clearConfiguration = new ToolStripMenuItem("清除校准项覆盖，继承上层配置");
+		clearConfiguration.Click += delegate { GetRule(rowIndex).GenerationSettings = null; NotifyGenerationStateChanged(); BindMappings(); };
+		var viewConfiguration = new ToolStripMenuItem("查看有效配置与来源…");
+		viewConfiguration.Click += delegate
+		{
+			var resolved = GenerationConfigurationResolver.Resolve(GetAppliedGenerationConfiguration(), null, GetRule(rowIndex).GenerationSettings);
+			MessageBox.Show("配置版本：" + resolved.Configuration.ConfigurationVersion + Environment.NewLine +
+				string.Join(Environment.NewLine, resolved.Sources.Select(pair => pair.Key + "：" + pair.Value)) +
+				Environment.NewLine + "有效值：" + resolved.Snapshot, "本校准项有效随机配置");
+		};
+		var viewFormulaCapabilities = new ToolStripMenuItem("查看公式能力与待验收项…");
+		viewFormulaCapabilities.Click += delegate
+		{
+			var reports = (GetRule(rowIndex)?.TemplateDefinition?.Regions ?? new List<TemplateRegionDefinition>())
+				.SelectMany(region => new[] { region.Formula }.Concat(region.FormulaVariants ?? new List<TemplateFormulaDefinition>()))
+				.Select(formula => formula?.Capabilities).Where(report => report != null).GroupBy(report => report.Location).Select(group => group.First());
+			var detail = string.Join(Environment.NewLine + Environment.NewLine, reports.Select(report => report.Location + " " + report.Formula +
+				Environment.NewLine + "证据：" + report.Evidence + "；解析：" + report.Structure + "；当前值：" + report.CurrentValue +
+				Environment.NewLine + "可行域：" + report.FeasibleDomain + "；候选：" + report.CandidateValidation +
+				Environment.NewLine + string.Join("；", report.Diagnostics)));
+			MessageBox.Show(string.IsNullOrWhiteSpace(detail) ? "尚无公式能力报告，请重新识别当前工作表。" : detail, "公式能力与待验收项");
+		};
+		if (!_featuresBlocked) label.ContextMenuStrip.Items.AddRange(new ToolStripItem[]
+			{ new ToolStripSeparator(), editConfiguration, clearConfiguration, viewConfiguration, viewFormulaCapabilities });
+		tableLayoutPanel.Controls.Add(addField, 0, gridRows - 1);
+		tableLayoutPanel.SetColumnSpan(addField, 2);
 		Label mappingStatus = new Label
 		{
 			AutoEllipsis = true,
@@ -163,11 +215,14 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 			Visible = !string.IsNullOrWhiteSpace(GetRule(rowIndex)?.RecognitionError)
 		};
 		mappingStatus.SetBounds(12, statusTop, panel.Width - 24, 18);
+		if (!isCollapsed && mappingStatus.Visible) panel.Height = statusTop + 30;
 		control.Visible = !isCollapsed;
 		tableLayoutPanel.Visible = !isCollapsed;
 		panel.Controls.Add(checkBox);
 		panel.Controls.Add(label);
 		panel.Controls.Add(enabledToggle);
+		panel.Controls.Add(textDescriptionLabel);
+		panel.Controls.Add(textDescriptionToggle);
 		panel.Controls.Add(collapseIndicator);
 		panel.Controls.Add(control);
 		panel.Controls.Add(tableLayoutPanel);
@@ -182,6 +237,31 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 			IsCollapsed = isCollapsed
 		};
 		return panel;
+	}
+
+	private List<Tuple<string, string, CellRange>> BuildFieldCatalog(TemplateRegionMapping mapping, int rowIndex)
+	{
+		var fields = new List<Tuple<string, string, CellRange>>
+		{
+			Tuple.Create("项目区域", "Section", mapping.SectionRange),
+			Tuple.Create("设定值", "Setpoint", mapping.SetpointValueRange),
+			Tuple.Create("标准值", "Standard", mapping.StandardValueRange),
+			Tuple.Create("测量值", "Measurement", mapping.MeasurementValueRange),
+			Tuple.Create("平均值", "Average", mapping.AverageValueRange),
+			Tuple.Create(ErrorFormulaClassifier.IsMaximumError(GetRule(rowIndex)) ? "最大误差" : "误差", "Error", mapping.ErrorValueRange),
+			Tuple.Create("技术要求", "Requirement", mapping.TechnicalRequirementRange),
+			Tuple.Create("不确定度（高级）", "Uncertainty", mapping.UncertaintyRange),
+			Tuple.Create("量程", "Range", mapping.RangeValueRange),
+			Tuple.Create("结论", "Result", mapping.ResultRange)
+		};
+		for (int index = 0; index < (GetRule(rowIndex)?.AdditionalJudgementConstraints?.Count ?? 0); index++)
+		{
+			var constraint = GetRule(rowIndex).AdditionalJudgementConstraints[index];
+			fields.Add(Tuple.Create(ErrorFormulaClassifier.IsMaximumError(constraint.ErrorFormula) ? "最大误差" + (index + 2) : "误差" + (index + 2), "AdditionalError" + index, constraint.ErrorSource?.Range));
+			fields.Add(Tuple.Create("技术要求" + (index + 2), "AdditionalMpe" + index, constraint.MpeSource?.Range));
+			fields.Add(Tuple.Create("结论" + (index + 2), "AdditionalResult" + index, constraint.ResultSource?.Range));
+		}
+		return fields;
 	}
 
 	private static string BuildRuleStructureStatus(MeasurementRule rule)
@@ -556,6 +636,20 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		}
 		_fieldStatusCards.Add(card);
 		return card;
+	}
+
+	private static bool CanHideUnusedUncertainty(MeasurementRule rule)
+	{
+		if (rule?.UncertaintySource?.Range == null) return true;
+		if (rule.MatchContract?.EvidenceComplete != true) return false;
+		var formulas = (rule.TemplateDefinition?.Regions ?? new List<TemplateRegionDefinition>())
+			.Where(region => region.Role != TemplateRegionRole.Uncertainty)
+			.SelectMany(region => new[] { region.Formula }.Concat(region.FormulaVariants ?? new List<TemplateFormulaDefinition>()))
+			.Where(formula => formula != null).ToList();
+		// Unknown auxiliary references may reach uncertainty indirectly. Keep it
+		// visible until the saved evidence can prove that it is not involved.
+		return formulas.Count > 0 && formulas.All(formula => formula.References.All(reference =>
+			reference.Role != TemplateRegionRole.Unknown && reference.Role != TemplateRegionRole.Uncertainty));
 	}
 
 	private static void ApplyFieldStatusCardTheme(Control card, CellRange range, bool selected)

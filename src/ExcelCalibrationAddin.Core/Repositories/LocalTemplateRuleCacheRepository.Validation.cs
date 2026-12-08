@@ -24,23 +24,44 @@ namespace ExcelCalibrationAddin.Core.Repositories
             }
 
             var missingMessages = new List<string>();
-            foreach (var rule in rules.Where(item => item != null && item.IsEnabled))
+            foreach (var rule in rules.Where(item => item != null))
             {
                 if (IsNonNumericCalibrationItem(rule))
+                {
+                    // Text description items are matched by title only and do
+                    // not require numeric fields, formulas, or row mappings.
+                    continue;
+                }
+
+                // Disabled numeric items remain part of template identity.
+                var structuralMissing = new List<string>();
+                if (!string.IsNullOrWhiteSpace(rule.RecognitionError))
+                {
+                    structuralMissing.Add("模板识别错误：" + rule.RecognitionError);
+                }
+                if (!IsNonNumericCalibrationItem(rule) && !HasValidRange(rule.TargetRange))
+                {
+                    structuralMissing.Add("测量值");
+                }
+                if (rule.TargetRange != null &&
+                    rule.TargetRange.EndRow > rule.TargetRange.StartRow &&
+                    !ErrorFormulaClassifier.IsMaximumError(rule) &&
+                    (rule.RowMappings == null || rule.RowMappings.Count == 0 || rule.RowMappings.Any(item => item == null || !item.IsComplete)))
+                {
+                    structuralMissing.Add("行级映射");
+                }
+                if (structuralMissing.Count > 0)
+                {
+                    missingMessages.Add($"“{ResolveRuleName(rule)}”缺少{string.Join("、", structuralMissing)}");
+                    continue;
+                }
+
+                if (!rule.IsEnabled)
                 {
                     continue;
                 }
 
                 var missing = new List<string>();
-                if (!string.IsNullOrWhiteSpace(rule.RecognitionError))
-                {
-                    missing.Add("模板识别错误：" + rule.RecognitionError);
-                }
-                if (!HasValidRange(rule.TargetRange))
-                {
-                    missing.Add("测量值");
-                }
-
                 if (IsAlarmCalibrationItem(rule))
                 {
                     if (missing.Count > 0)
@@ -51,12 +72,13 @@ namespace ExcelCalibrationAddin.Core.Repositories
                     continue;
                 }
 
-                if (!rule.FixedStandardValue.HasValue && !HasValidRange(rule.StandardValueSource?.Range))
+                var directLimit = MeasurementRuleSemantics.IsDirectLimit(rule);
+                if (!directLimit && !rule.FixedStandardValue.HasValue && !HasValidRange(rule.StandardValueSource?.Range))
                 {
                     missing.Add("标准值");
                 }
 
-                if (!HasValidRange(rule.ErrorSource?.Range))
+                if (!directLimit && !HasValidRange(rule.ErrorSource?.Range))
                 {
                     missing.Add("误差");
                 }
@@ -64,14 +86,6 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 if ((!rule.FixedMpe.HasValue || rule.FixedMpe.Value <= 0) && !HasValidRange(rule.MpeSource?.Range))
                 {
                     missing.Add("技术要求/允许误差");
-                }
-
-                if (rule.TargetRange != null &&
-                    rule.TargetRange.EndRow > rule.TargetRange.StartRow &&
-                    !ErrorFormulaClassifier.IsMaximumError(rule) &&
-                    (rule.RowMappings == null || rule.RowMappings.Count == 0 || rule.RowMappings.Any(item => item == null || !item.IsComplete)))
-                {
-                    missing.Add("行级映射");
                 }
 
                 if (missing.Count > 0)
@@ -104,8 +118,7 @@ namespace ExcelCalibrationAddin.Core.Repositories
 
         private static bool IsNonNumericCalibrationItem(MeasurementRule rule)
         {
-            var name = ResolveRuleName(rule);
-            return name.IndexOf("外观", StringComparison.OrdinalIgnoreCase) >= 0;
+            return MeasurementRuleSemantics.IsTextDescription(rule);
         }
 
         private static bool IsAlarmCalibrationItem(MeasurementRule rule)

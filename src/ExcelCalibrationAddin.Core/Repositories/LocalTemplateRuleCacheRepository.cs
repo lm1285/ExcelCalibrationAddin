@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using System.IO;
@@ -11,6 +11,10 @@ namespace ExcelCalibrationAddin.Core.Repositories
 {
     public sealed partial class LocalTemplateRuleCacheRepository
     {
+        private const string SelectTemplates = @"SELECT template_name, exact_fingerprint, fuzzy_fingerprint,
+    fingerprint_json, directory_metadata_json, rule_json, generation_config_json, status,
+    template_id, template_version, deleted_at, updated_at";
+
         private readonly string _connectionString;
 
         public LocalTemplateRuleCacheRepository(string sqliteFilePath)
@@ -35,16 +39,23 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 EnsureColumn(connection, "local_template_rules", "directory_metadata_json", "TEXT");
                 EnsureColumn(connection, "local_template_rules", "generation_config_json", "TEXT");
                 EnsureColumn(connection, "local_template_rules", "status", "INTEGER NOT NULL DEFAULT 0");
-                EnsureColumn(connection, "local_template_rules", "local_sync_status", "INTEGER NOT NULL DEFAULT 0");
-                EnsureColumn(connection, "local_template_rules", "sync_error", "TEXT");
-                EnsureColumn(connection, "local_template_rules", "conflict_remote_json", "TEXT");
-                EnsureColumn(connection, "local_template_rules", "remote_updated_at", "TEXT");
                 EnsureColumn(connection, "local_template_rules", "deleted_at", "TEXT");
-                command.CommandText = Services.LocalRuleCacheSchema.CreatePreferencesTable;
+                MigrateLegacyTemplateColumns(connection);
+                EnsureColumn(connection, "local_template_rules", "template_id", "TEXT");
+                EnsureColumn(connection, "local_template_rules", "template_version", "INTEGER");
+                command.CommandText = Services.LocalRuleCacheSchema.CreateTemplateVersionHistoryTable;
+                command.ExecuteNonQuery();
+                command.CommandText = Services.LocalRuleCacheSchema.CreateTemplateStatusHistoryTable;
                 command.ExecuteNonQuery();
                 command.CommandText = Services.LocalRuleCacheSchema.CreateSampleDataTables;
                 command.ExecuteNonQuery();
                 command.CommandText = Services.LocalRuleCacheSchema.CreateFormulaCatalogTables;
+                command.ExecuteNonQuery();
+                EnsureColumn(connection, "formula_rule_definitions", "Category", "TEXT NOT NULL DEFAULT 'Custom'");
+                EnsureColumn(connection, "formula_rule_definitions", "SubCategory", "TEXT");
+                EnsureColumn(connection, "template_formula_evidence", "MatchConfidence", "REAL DEFAULT 0.0");
+                EnsureColumn(connection, "template_formula_evidence", "UserConfirmed", "INTEGER");
+                command.CommandText = "CREATE INDEX IF NOT EXISTS IX_FormulaRule_Category ON formula_rule_definitions(Category, Status);";
                 command.ExecuteNonQuery();
                 command.CommandText = "PRAGMA foreign_keys = ON;";
                 command.ExecuteNonQuery();
@@ -56,8 +67,7 @@ namespace ExcelCalibrationAddin.Core.Repositories
             using (var connection = OpenConnection())
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = @"
-SELECT template_name, exact_fingerprint, fuzzy_fingerprint, fingerprint_json, directory_metadata_json, rule_json, generation_config_json, status, local_sync_status, sync_error, conflict_remote_json, remote_template_id, remote_version, remote_updated_at, deleted_at, updated_at
+                command.CommandText = SelectTemplates + @"
 FROM local_template_rules
 WHERE exact_fingerprint = @exactFingerprint
 ORDER BY updated_at DESC
@@ -76,9 +86,9 @@ LIMIT 1;";
             }
         }
 
-        public CachedTemplateRule FindByRemoteTemplateId(string remoteTemplateId)
+        public CachedTemplateRule FindByTemplateId(string templateId)
         {
-            if (string.IsNullOrWhiteSpace(remoteTemplateId))
+            if (string.IsNullOrWhiteSpace(templateId))
             {
                 return null;
             }
@@ -86,13 +96,12 @@ LIMIT 1;";
             using (var connection = OpenConnection())
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = @"
-SELECT template_name, exact_fingerprint, fuzzy_fingerprint, fingerprint_json, directory_metadata_json, rule_json, generation_config_json, status, local_sync_status, sync_error, conflict_remote_json, remote_template_id, remote_version, remote_updated_at, deleted_at, updated_at
+                command.CommandText = SelectTemplates + @"
 FROM local_template_rules
-WHERE remote_template_id = @remoteTemplateId
+WHERE template_id = @templateId
 ORDER BY updated_at DESC
 LIMIT 1;";
-                command.Parameters.AddWithValue("@remoteTemplateId", remoteTemplateId);
+                command.Parameters.AddWithValue("@templateId", templateId);
                 using (var reader = command.ExecuteReader())
                 {
                     return reader.Read() ? ReadCachedTemplateRule(reader) : null;
@@ -145,8 +154,7 @@ LIMIT 1;";
             using (var connection = OpenConnection())
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = @"
-SELECT template_name, exact_fingerprint, fuzzy_fingerprint, fingerprint_json, directory_metadata_json, rule_json, generation_config_json, status, local_sync_status, sync_error, conflict_remote_json, remote_template_id, remote_version, remote_updated_at, deleted_at, updated_at
+                command.CommandText = SelectTemplates + @"
 FROM local_template_rules
 ORDER BY updated_at DESC;";
 
@@ -179,8 +187,7 @@ ORDER BY updated_at DESC;";
             using (var connection = OpenConnection())
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = @"
-SELECT template_name, exact_fingerprint, fuzzy_fingerprint, fingerprint_json, directory_metadata_json, rule_json, generation_config_json, status, local_sync_status, sync_error, conflict_remote_json, remote_template_id, remote_version, remote_updated_at, deleted_at, updated_at
+                command.CommandText = SelectTemplates + @"
 FROM local_template_rules
 ORDER BY updated_at DESC;";
 
@@ -196,24 +203,14 @@ ORDER BY updated_at DESC;";
             return templates;
         }
 
-        public IReadOnlyList<CachedTemplateRule> ListTemplatesBySyncStatus(params TemplateSyncStatus[] statuses)
-        {
-            var statusSet = new HashSet<TemplateSyncStatus>(statuses ?? Array.Empty<TemplateSyncStatus>());
-            return ListSavedTemplates()
-                .Where(template => statusSet.Contains(template.LocalSyncStatus))
-                .ToList();
-        }
-
         public void SaveTemplate(
             string templateName,
             TemplateFingerprint fingerprint,
             IReadOnlyList<MeasurementRule> rules,
             GenerationConfiguration generationConfiguration = null,
             bool createNew = false,
-            TemplateSyncStatus localSyncStatus = TemplateSyncStatus.Synced,
-            string syncError = null,
             TemplateDirectoryMetadata directoryMetadata = null,
-            string targetRemoteTemplateId = null)
+            string targetTemplateId = null)
         {
             if (string.IsNullOrWhiteSpace(templateName))
             {
@@ -233,24 +230,25 @@ ORDER BY updated_at DESC;";
 
             var now = DateTime.UtcNow.ToString("o");
             var normalizedDirectoryMetadata = NormalizeDirectoryMetadata(directoryMetadata, templateName);
-            var previous = string.IsNullOrWhiteSpace(targetRemoteTemplateId)
+            var previous = string.IsNullOrWhiteSpace(targetTemplateId)
                 ? FindByExactFingerprint(fingerprint.ExactFingerprint)
-                : FindByRemoteTemplateId(targetRemoteTemplateId);
-            var remoteTemplateId = createNew
+                : FindByTemplateId(targetTemplateId);
+            var templateId = createNew
                 ? $"template:{Guid.NewGuid():N}"
-                : string.IsNullOrWhiteSpace(previous?.RemoteTemplateId)
+                : string.IsNullOrWhiteSpace(previous?.TemplateId)
                     ? fingerprint.ExactFingerprint
-                    : previous.RemoteTemplateId;
-            var remoteVersion = Math.Max(1, (previous?.RemoteVersion ?? 0) + 1);
+                    : previous.TemplateId;
+            var version = Math.Max(1, (previous?.Version ?? 0) + 1);
             using (var connection = OpenConnection())
             using (var transaction = connection.BeginTransaction())
             using (var command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
-                if (!createNew && !string.IsNullOrWhiteSpace(targetRemoteTemplateId))
+                ArchiveTemplateVersion(connection, transaction, previous);
+                if (!createNew && !string.IsNullOrWhiteSpace(targetTemplateId))
                 {
-                    command.CommandText = "DELETE FROM local_template_rules WHERE remote_template_id = @targetRemoteTemplateId;";
-                    command.Parameters.AddWithValue("@targetRemoteTemplateId", targetRemoteTemplateId);
+                    command.CommandText = "DELETE FROM local_template_rules WHERE template_id = @targetTemplateId;";
+                    command.Parameters.AddWithValue("@targetTemplateId", targetTemplateId);
                     command.ExecuteNonQuery();
                     command.Parameters.Clear();
                 }
@@ -278,12 +276,8 @@ INSERT OR REPLACE INTO local_template_rules (
     rule_json,
     generation_config_json,
     status,
-    local_sync_status,
-    sync_error,
-    conflict_remote_json,
-    remote_template_id,
-    remote_version,
-    remote_updated_at,
+    template_id,
+    template_version,
     deleted_at,
     updated_at
 ) VALUES (
@@ -296,20 +290,16 @@ INSERT OR REPLACE INTO local_template_rules (
     @ruleJson,
     @generationConfigurationJson,
     @status,
-    @localSyncStatus,
-    @syncError,
-    @conflictRemoteJson,
-    @remoteTemplateId,
-    @remoteVersion,
-    @remoteUpdatedAt,
+    @templateId,
+    @version,
     @deletedAt,
     @updatedAt
 );";
                 command.Parameters.AddWithValue("@id", createNew
                     ? $"{fingerprint.ExactFingerprint}:{Guid.NewGuid():N}"
-                    : string.IsNullOrWhiteSpace(previous?.RemoteTemplateId)
+                    : string.IsNullOrWhiteSpace(previous?.TemplateId)
                         ? fingerprint.ExactFingerprint
-                        : previous.RemoteTemplateId);
+                        : previous.TemplateId);
                 command.Parameters.AddWithValue("@templateName", templateName.Trim());
                 command.Parameters.AddWithValue("@exactFingerprint", fingerprint.ExactFingerprint);
                 command.Parameters.AddWithValue("@fuzzyFingerprint", fingerprint.FuzzyFingerprint ?? string.Empty);
@@ -320,12 +310,8 @@ INSERT OR REPLACE INTO local_template_rules (
                     "@generationConfigurationJson",
                     generationConfiguration == null ? string.Empty : JsonConvert.SerializeObject(generationConfiguration));
                 command.Parameters.AddWithValue("@status", (int)TemplateLifecycleStatus.Enabled);
-                command.Parameters.AddWithValue("@localSyncStatus", (int)localSyncStatus);
-                command.Parameters.AddWithValue("@syncError", syncError ?? string.Empty);
-                command.Parameters.AddWithValue("@conflictRemoteJson", string.Empty);
-                command.Parameters.AddWithValue("@remoteTemplateId", remoteTemplateId);
-                command.Parameters.AddWithValue("@remoteVersion", remoteVersion);
-                command.Parameters.AddWithValue("@remoteUpdatedAt", now);
+                command.Parameters.AddWithValue("@templateId", templateId);
+                command.Parameters.AddWithValue("@version", version);
                 command.Parameters.AddWithValue("@deletedAt", string.Empty);
                 command.Parameters.AddWithValue("@updatedAt", now);
                 command.ExecuteNonQuery();
@@ -364,18 +350,57 @@ WHERE exact_fingerprint = @exactFingerprint;";
                 return false;
             }
 
+            if (!Enum.IsDefined(typeof(TemplateLifecycleStatus), status)) return false;
+
             using (var connection = OpenConnection())
+            using (var transaction = connection.BeginTransaction())
             using (var command = connection.CreateCommand())
             {
+                command.Transaction = transaction;
+                command.CommandText = @"SELECT status, template_id, template_version FROM local_template_rules WHERE exact_fingerprint = @exactFingerprint LIMIT 1;";
+                command.Parameters.AddWithValue("@exactFingerprint", exactFingerprint);
+                TemplateLifecycleStatus currentStatus;
+                string templateId;
+                int templateVersion;
+                using (var reader = command.ExecuteReader())
+                {
+                    if (!reader.Read()) return false;
+                    currentStatus = Enum.IsDefined(typeof(TemplateLifecycleStatus), Convert.ToInt32(reader[0]))
+                        ? (TemplateLifecycleStatus)Convert.ToInt32(reader[0]) : TemplateLifecycleStatus.Enabled;
+                    templateId = Convert.ToString(reader[1]);
+                    templateVersion = reader[2] == DBNull.Value ? 0 : Convert.ToInt32(reader[2]);
+                }
+                if (currentStatus == status) { transaction.Commit(); return true; }
+                if (currentStatus == TemplateLifecycleStatus.Obsolete && status != TemplateLifecycleStatus.Obsolete) return false;
+                command.Parameters.Clear();
+                command.CommandText = @"INSERT INTO local_template_status_history
+ (id, exact_fingerprint, template_id, template_version, old_status, new_status, changed_at)
+ VALUES (@id, @exactFingerprint, @templateId, @templateVersion, @oldStatus, @newStatus, @changedAt);";
+                command.Parameters.AddWithValue("@id", Guid.NewGuid().ToString("N"));
+                command.Parameters.AddWithValue("@exactFingerprint", exactFingerprint);
+                command.Parameters.AddWithValue("@templateId", templateId ?? string.Empty);
+                command.Parameters.AddWithValue("@templateVersion", templateVersion);
+                command.Parameters.AddWithValue("@oldStatus", (int)currentStatus);
+                command.Parameters.AddWithValue("@newStatus", (int)status);
+                command.Parameters.AddWithValue("@changedAt", DateTime.UtcNow.ToString("o"));
+                command.ExecuteNonQuery();
+                command.Parameters.Clear();
                 command.CommandText = @"
 UPDATE local_template_rules
 SET status = @status,
+    deleted_at = @deletedAt,
     updated_at = @updatedAt
-WHERE exact_fingerprint = @exactFingerprint;";
+WHERE exact_fingerprint = @exactFingerprint
+  AND NOT (status = @obsolete AND @status = @enabled);";
                 command.Parameters.AddWithValue("@status", (int)status);
+                command.Parameters.AddWithValue("@enabled", (int)TemplateLifecycleStatus.Enabled);
+                command.Parameters.AddWithValue("@obsolete", (int)TemplateLifecycleStatus.Obsolete);
+                command.Parameters.AddWithValue("@deletedAt", status == TemplateLifecycleStatus.Obsolete ? DateTime.UtcNow.ToString("o") : string.Empty);
                 command.Parameters.AddWithValue("@updatedAt", DateTime.UtcNow.ToString("o"));
                 command.Parameters.AddWithValue("@exactFingerprint", exactFingerprint);
-                return command.ExecuteNonQuery() > 0;
+                var updated = command.ExecuteNonQuery() > 0;
+                if (updated) transaction.Commit();
+                return updated;
             }
         }
 
@@ -386,13 +411,9 @@ WHERE exact_fingerprint = @exactFingerprint;";
                 return false;
             }
 
-            using (var connection = OpenConnection())
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandText = "DELETE FROM local_template_rules WHERE exact_fingerprint = @exactFingerprint;";
-                command.Parameters.AddWithValue("@exactFingerprint", exactFingerprint);
-                return command.ExecuteNonQuery() > 0;
-            }
+            // Retire the version in place so the published rule remains available
+            // for audit and historical matching diagnostics.
+            return UpdateTemplateStatus(exactFingerprint, TemplateLifecycleStatus.Obsolete);
         }
 
     }
@@ -406,15 +427,11 @@ WHERE exact_fingerprint = @exactFingerprint;";
         public TemplateFingerprint Fingerprint { get; set; }
         public List<MeasurementRule> Rules { get; set; } = new List<MeasurementRule>();
         public GenerationConfiguration GenerationConfiguration { get; set; }
-        public string RemoteTemplateId { get; set; } = string.Empty;
-        public int RemoteVersion { get; set; }
-        public DateTime? RemoteUpdatedAt { get; set; }
+        public string TemplateId { get; set; } = string.Empty;
+        public int Version { get; set; }
         public DateTime? DeletedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
         public TemplateLifecycleStatus Status { get; set; } = TemplateLifecycleStatus.Enabled;
-        public TemplateSyncStatus LocalSyncStatus { get; set; } = TemplateSyncStatus.Synced;
-        public string SyncError { get; set; } = string.Empty;
-        public bool HasRemoteConflict { get; set; }
         public double MatchScore { get; set; }
         public string MatchReason { get; set; } = string.Empty;
     }

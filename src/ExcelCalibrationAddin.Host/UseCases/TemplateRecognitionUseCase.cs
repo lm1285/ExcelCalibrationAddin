@@ -53,6 +53,7 @@ namespace ExcelCalibrationAddin.Host.UseCases
                 fields.AddRange(_fieldMatcher.MatchMeasurementFields(sheet));
             }
 
+            ExcelCalibrationAddin.Host.Services.TemplateMatchEvidenceBuilder.CompleteDependencies(workbook, _snapshotProvider);
             return new RecognitionResult
             {
                 Snapshot = workbook,

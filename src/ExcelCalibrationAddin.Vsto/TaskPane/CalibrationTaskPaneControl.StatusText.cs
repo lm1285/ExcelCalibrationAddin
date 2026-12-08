@@ -25,7 +25,7 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 			return "识别链路存在异常";
 		}
 
-		if (!string.IsNullOrWhiteSpace(state.RemoteTemplateName) || !string.IsNullOrWhiteSpace(state.RemoteTemplateId) || state.LocalTemplateStatus.HasValue)
+		if (!string.IsNullOrWhiteSpace(state.TemplateName) || !string.IsNullOrWhiteSpace(state.TemplateId) || state.LocalTemplateStatus.HasValue)
 		{
 			return "模板库匹配成功";
 		}
@@ -46,8 +46,7 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		{
 			BuildChainStepText("识别", state.RecognitionStatusDetail),
 			BuildChainStepText("指纹", state.FingerprintStatusDetail),
-			BuildChainStepText("本地库", state.LocalMatchStatusDetail),
-			BuildChainStepText("远端库", state.RemoteMatchStatusDetail),
+			BuildChainStepText("模板库", state.LocalMatchStatusDetail),
 			BuildChainStepText("规则", state.DraftRuleStatusDetail)
 		};
 		return string.Join(Environment.NewLine, lines);

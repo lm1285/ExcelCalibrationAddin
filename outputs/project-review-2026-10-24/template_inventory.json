@@ -1,0 +1,474 @@
+[
+  {
+    "file": "ICP模板.xlsx",
+    "sheets": [
+      {
+        "sheet": "校准结果",
+        "size": [
+          36,
+          32
+        ],
+        "print_area": "'校准结果'!$A$1:$AF$36",
+        "formula_count": 51,
+        "functions": {},
+        "title_candidates": [
+          [
+            "A1",
+            "一、外观和功能检查："
+          ],
+          [
+            "A4",
+            "二、计量性能测试结果："
+          ],
+          [
+            "A33",
+            "1.依据JJF1059.1-2012《测量不确定度评定与表示》进行测量结果不确定度评定。"
+          ]
+        ],
+        "element_curve_labels": []
+      },
+      {
+        "sheet": "原始记录",
+        "size": [
+          1550,
+          37
+        ],
+        "print_area": "'原始记录'!$B$2:$AG$52",
+        "formula_count": 86,
+        "functions": {
+          "AVERAGE": 14,
+          "MAX": 11,
+          "MIN": 10,
+          "IF": 31,
+          "ABS": 2,
+          "STDEV": 12
+        },
+        "title_candidates": [
+          [
+            "B2",
+            "1、外观和功能检查:"
+          ],
+          [
+            "B3",
+            "2、波长示值误差与重复性"
+          ],
+          [
+            "B15",
+            "3、检出限"
+          ],
+          [
+            "B33",
+            "4、最小光谱带宽："
+          ],
+          [
+            "B34",
+            "5、测量重复性："
+          ],
+          [
+            "J36",
+            "213.856nm"
+          ],
+          [
+            "N36",
+            "231.604nm"
+          ],
+          [
+            "R36",
+            "257.610nm"
+          ],
+          [
+            "V36",
+            "267.716nm"
+          ],
+          [
+            "Z36",
+            "324.754nm"
+          ],
+          [
+            "AD36",
+            "455.403nm"
+          ]
+        ],
+        "element_curve_labels": [
+          [
+            "B4",
+            "元素"
+          ],
+          [
+            "B16",
+            "元素"
+          ],
+          [
+            "B35",
+            "元素"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "傅立叶模板.xlsx",
+    "sheets": [
+      {
+        "sheet": "校准结果 ",
+        "size": [
+          50,
+          32
+        ],
+        "print_area": "'校准结果 '!$A$2:$AF$48",
+        "formula_count": 75,
+        "functions": {},
+        "title_candidates": [
+          [
+            "A2",
+            "一、 外观与功能检查：\n            Appearance and functional check:"
+          ],
+          [
+            "A4",
+            "二、 波数示值误差：\n            Wavenumber Indication Error:"
+          ],
+          [
+            "A12",
+            "三、波数重复性：\n           Wavenumber Repeatability:"
+          ],
+          [
+            "A20",
+            "四、 透射比重复性：\n         Transmittance Repeatability:"
+          ],
+          [
+            "A23",
+            "五、分辨力：\n           Resolution:"
+          ],
+          [
+            "A30",
+            "六、本底光谱能量分布：\n           Background spectral energy distribution:"
+          ],
+          [
+            "A33",
+            "七、100%线的平直度：\n           Flatness of 100% Line:"
+          ],
+          [
+            "A39",
+            "八、噪声:\n        Noise:"
+          ],
+          [
+            "A45",
+            "1.依据JJF1059.1-2012《测量不确定度评定与表示》进行测量结果不确定度评定。"
+          ]
+        ],
+        "element_curve_labels": []
+      },
+      {
+        "sheet": "原始记录",
+        "size": [
+          39,
+          33
+        ],
+        "print_area": "'原始记录'!$B$2:$AG$39",
+        "formula_count": 43,
+        "functions": {
+          "AVERAGE": 5,
+          "MAX": 14,
+          "MIN": 14,
+          "IF": 20,
+          "ABS": 13
+        },
+        "title_candidates": [
+          [
+            "B2",
+            "一、外观检查及工作性能正常检查:"
+          ],
+          [
+            "B3",
+            "二、波数示值误差及重复性（cm-1）："
+          ],
+          [
+            "B16",
+            "三、透射比重复性（%）："
+          ],
+          [
+            "B22",
+            "四、分辨力："
+          ],
+          [
+            "B28",
+            "五、本底光谱能量分布"
+          ],
+          [
+            "B31",
+            "六、100%线的平直度（%）"
+          ],
+          [
+            "B36",
+            "七、噪声（%）"
+          ]
+        ],
+        "element_curve_labels": []
+      }
+    ]
+  },
+  {
+    "file": "原子吸收模板.xlsx",
+    "sheets": [
+      {
+        "sheet": "校准结果",
+        "size": [
+          34,
+          32
+        ],
+        "print_area": "'校准结果'!$A$2:$AF$26",
+        "formula_count": 26,
+        "functions": {},
+        "title_candidates": [
+          [
+            "A2",
+            "一、外观和功能检查："
+          ],
+          [
+            "A5",
+            "二、校准结果："
+          ],
+          [
+            "A23",
+            "1.依据JJF1059.1-2012《测量不确定度评定与表示》进行测量结果不确定度评定。"
+          ]
+        ],
+        "element_curve_labels": []
+      },
+      {
+        "sheet": "原始记录",
+        "size": [
+          1525,
+          36
+        ],
+        "print_area": "'原始记录'!$B$2:$AG$31",
+        "formula_count": 44,
+        "functions": {
+          "IF": 8,
+          "ABS": 3,
+          "AVERAGE": 10,
+          "SLOPE": 2,
+          "INTERCEPT": 2,
+          "CORREL": 2,
+          "STDEV": 4
+        },
+        "title_candidates": [
+          [
+            "B2",
+            "一、外观及工能正常性检查："
+          ],
+          [
+            "B3",
+            "二.基线稳定性:"
+          ],
+          [
+            "B7",
+            "三.检出限"
+          ],
+          [
+            "B24",
+            "三、重复性"
+          ]
+        ],
+        "element_curve_labels": [
+          [
+            "W8",
+            "截距a"
+          ],
+          [
+            "U11",
+            "相关系数"
+          ],
+          [
+            "W13",
+            "截距a"
+          ],
+          [
+            "U16",
+            "相关系数"
+          ],
+          [
+            "B19",
+            "元素"
+          ],
+          [
+            "B25",
+            "元素"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "原子荧光模板.xlsx",
+    "sheets": [
+      {
+        "sheet": "校准结果",
+        "size": [
+          30,
+          32
+        ],
+        "print_area": "'校准结果'!$A$2:$AF$24",
+        "formula_count": 23,
+        "functions": {},
+        "title_candidates": [
+          [
+            "A2",
+            "一、校准结果："
+          ],
+          [
+            "A21",
+            "1.依据JJF1059.1-2012《测量不确定度评定与表示》进行测量结果不确定度评定。"
+          ]
+        ],
+        "element_curve_labels": []
+      },
+      {
+        "sheet": "原始记录",
+        "size": [
+          1533,
+          32
+        ],
+        "print_area": "'原始记录'!$A$2:$AF$32",
+        "formula_count": 26,
+        "functions": {
+          "IF": 8,
+          "AVERAGE": 12,
+          "SLOPE": 2,
+          "CORREL": 2,
+          "STDEV": 4
+        },
+        "title_candidates": [
+          [
+            "A2",
+            "一、稳定性:"
+          ],
+          [
+            "A6",
+            "二、检出限"
+          ],
+          [
+            "A25",
+            "三、重复性"
+          ]
+        ],
+        "element_curve_labels": [
+          [
+            "X7",
+            "相关系数"
+          ],
+          [
+            "X13",
+            "相关系数"
+          ],
+          [
+            "A20",
+            "元素"
+          ],
+          [
+            "A26",
+            "元素"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "紫外模板.xlsx",
+    "sheets": [
+      {
+        "sheet": "证书内页",
+        "size": [
+          71,
+          41
+        ],
+        "print_area": "'证书内页'!$A$2:$AE$71",
+        "formula_count": 251,
+        "functions": {},
+        "title_candidates": [
+          [
+            "A2",
+            "一、外观及通电检查： "
+          ],
+          [
+            "A5",
+            "二、 波长示值误差与重复性：\n         Wavelength indication error and repeatability                                                                                                                     "
+          ],
+          [
+            "A17",
+            "三、透射比示值误差与重复性：\n        Transmission indication error and repeatability                                                              "
+          ],
+          [
+            "A42",
+            "四、吸收池的配套性：\n        Compatibility of the absorption pool                                                                              "
+          ],
+          [
+            "A47",
+            "五、噪声与漂移：\n        Noise and drift                                                                   "
+          ],
+          [
+            "A52",
+            "六、基线平直度：\n        Baseline flatness                                                                        "
+          ],
+          [
+            "A56",
+            "七、杂散光： \n       Stray light                                                                   "
+          ],
+          [
+            "A68",
+            "1.依据JJF1059.1-2012《测量不确定度评定与表示》进行测量结果不确定度评定。"
+          ]
+        ],
+        "element_curve_labels": []
+      },
+      {
+        "sheet": "原始记录",
+        "size": [
+          65,
+          45
+        ],
+        "print_area": "'原始记录'!$B$2:$AG$65",
+        "formula_count": 199,
+        "functions": {
+          "AVERAGE": 30,
+          "IF": 397,
+          "MAX": 32,
+          "MIN": 32,
+          "AND": 32,
+          "ABS": 32
+        },
+        "title_candidates": [
+          [
+            "B2",
+            "1.通用技术要求："
+          ],
+          [
+            "B4",
+            "2.波长示值误差与重复性的校准："
+          ],
+          [
+            "B16",
+            "3.透射比示值误差和重复性："
+          ],
+          [
+            "B40",
+            "4.吸收池的配套性："
+          ],
+          [
+            "B49",
+            "5.噪声与漂移的校准："
+          ],
+          [
+            "B54",
+            "6.基线平直度："
+          ],
+          [
+            "B58",
+            "7.杂散光："
+          ]
+        ],
+        "element_curve_labels": []
+      }
+    ]
+  }
+]

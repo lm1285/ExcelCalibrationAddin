@@ -8,19 +8,22 @@ namespace ExcelCalibrationAddin.Core.Services
     public sealed class GenerationConfigurationStore
     {
         private readonly ConfigurationLoader _loader;
+        private readonly string _userConfigurationPath;
 
         public GenerationConfigurationStore()
             : this(new ConfigurationLoader())
         {
         }
 
-        public GenerationConfigurationStore(ConfigurationLoader loader)
+        public GenerationConfigurationStore(ConfigurationLoader loader, string userConfigurationPath = null)
         {
             _loader = loader ?? new ConfigurationLoader();
+            _userConfigurationPath = userConfigurationPath;
         }
 
         public string GetUserConfigurationPath()
         {
+            if (!string.IsNullOrWhiteSpace(_userConfigurationPath)) return _userConfigurationPath;
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             return Path.Combine(localAppData, "ExcelCalibrationAddin", "random-generation.json");
         }
@@ -31,11 +34,17 @@ namespace ExcelCalibrationAddin.Core.Services
             var userConfigurationPath = GetUserConfigurationPath();
             if (File.Exists(userConfigurationPath))
             {
-                var content = File.ReadAllText(userConfigurationPath);
-                var saved = JsonConvert.DeserializeObject<GenerationConfiguration>(content);
-                if (saved != null)
+                try
                 {
-                    configuration = saved;
+                    var content = File.ReadAllText(userConfigurationPath);
+                    var saved = JsonConvert.DeserializeObject<GenerationConfiguration>(content);
+                    if (saved != null) configuration = saved;
+                }
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is JsonException || error is Newtonsoft.Json.JsonReaderException)
+                {
+                    // Keep the last valid base configuration usable and preserve
+                    // the damaged file for diagnosis instead of silently replacing it.
+                    TryQuarantineCorruptFile(userConfigurationPath);
                 }
             }
 
@@ -52,7 +61,26 @@ namespace ExcelCalibrationAddin.Core.Services
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(path, JsonConvert.SerializeObject(normalized, Formatting.Indented));
+            var temporary = path + ".tmp";
+            var bytes = new System.Text.UTF8Encoding(false).GetBytes(JsonConvert.SerializeObject(normalized, Formatting.Indented));
+            using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
+            if (File.Exists(path)) File.Replace(temporary, path, path + ".bak");
+            else File.Move(temporary, path);
+        }
+
+        private static void TryQuarantineCorruptFile(string path)
+        {
+            try
+            {
+                var target = path + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".json";
+                File.Move(path, target);
+            }
+            catch
+            {
+                // Loading the base configuration remains the safe fallback when
+                // the original file cannot be moved because another process owns it.
+            }
         }
 
         public GenerationConfiguration Clone(GenerationConfiguration configuration)
@@ -61,9 +89,16 @@ namespace ExcelCalibrationAddin.Core.Services
             return new GenerationConfiguration
             {
                 GenerateShortcutKey = normalized.GenerateShortcutKey,
+                ConfigurationVersion = normalized.ConfigurationVersion,
+                SelectedPreset = normalized.SelectedPreset,
+                OverriddenProperties = normalized.OverriddenProperties == null ? null : new System.Collections.Generic.List<string>(normalized.OverriddenProperties),
+                ResolvedSources = normalized.ResolvedSources == null ? null : new System.Collections.Generic.Dictionary<string, string>(normalized.ResolvedSources),
                 DefaultDistribution = normalized.DefaultDistribution,
                 ResultCalculationMethod = normalized.ResultCalculationMethod,
                 StandardValueReference = normalized.StandardValueReference,
+                DirectUpperLimitTargetRatio = normalized.DirectUpperLimitTargetRatio,
+                DirectLowerLimitTargetRatio = normalized.DirectLowerLimitTargetRatio,
+                DirectLimitRelativeFluctuation = normalized.DirectLimitRelativeFluctuation,
                 UseSameDeviationDirection = normalized.UseSameDeviationDirection,
                 UseIndependentDeviationControl = normalized.UseIndependentDeviationControl,
                 UnifiedErrorMinimumCoefficient = normalized.UnifiedErrorMinimumCoefficient,
@@ -100,6 +135,7 @@ namespace ExcelCalibrationAddin.Core.Services
             }
 
             configuration.GenerateShortcutKey = NormalizeShortcutKey(configuration.GenerateShortcutKey);
+            ValidateDirectLimitConfiguration(configuration);
 
             if (string.Equals(configuration.DefaultDistribution, "TruncatedNormal", StringComparison.OrdinalIgnoreCase))
             {
@@ -116,37 +152,20 @@ namespace ExcelCalibrationAddin.Core.Services
                 configuration.StandardValueReference = "RecognizedStandardValueRange";
             }
 
-            configuration.UnifiedErrorMinimumCoefficient = Clamp(configuration.UnifiedErrorMinimumCoefficient, 0.0, 1.0);
-            configuration.UnifiedErrorMaximumCoefficient = Clamp(configuration.UnifiedErrorMaximumCoefficient, configuration.UnifiedErrorMinimumCoefficient, 1.0);
-            configuration.PositiveErrorMinimumCoefficient = Clamp(configuration.PositiveErrorMinimumCoefficient, 0.0, 1.0);
-            configuration.PositiveErrorMaximumCoefficient = Clamp(configuration.PositiveErrorMaximumCoefficient, configuration.PositiveErrorMinimumCoefficient, 1.0);
-            configuration.NegativeErrorMinimumCoefficient = Clamp(configuration.NegativeErrorMinimumCoefficient, 0.0, 1.0);
-            configuration.NegativeErrorMaximumCoefficient = Clamp(configuration.NegativeErrorMaximumCoefficient, configuration.NegativeErrorMinimumCoefficient, 1.0);
-            configuration.AbsoluteErrorMinimumCoefficient = Clamp(configuration.AbsoluteErrorMinimumCoefficient, 0.0, 1.0);
-            configuration.AbsoluteErrorMaximumCoefficient = Clamp(configuration.AbsoluteErrorMaximumCoefficient, configuration.AbsoluteErrorMinimumCoefficient, 1.0);
-            configuration.MinimumRequirementMinimumCoefficient = Clamp(configuration.MinimumRequirementMinimumCoefficient, 1.0, 10.0);
-            configuration.MinimumRequirementMaximumCoefficient = Clamp(configuration.MinimumRequirementMaximumCoefficient, configuration.MinimumRequirementMinimumCoefficient, 10.0);
+            GenerationConfigurationResolver.Validate(configuration);
             configuration.UseDecimalPlacesForResolution = true;
-            configuration.MeasurementGroupMinimumFluctuationCoefficient = Clamp(configuration.MeasurementGroupMinimumFluctuationCoefficient, 0.01, 1.0);
-            configuration.MeasurementGroupMaximumFluctuationCoefficient = Clamp(configuration.MeasurementGroupMaximumFluctuationCoefficient, 0.0, 1.0);
-            configuration.MeasurementGroupMaximumFluctuationCoefficient = Math.Max(
-                configuration.MeasurementGroupMinimumFluctuationCoefficient,
-                configuration.MeasurementGroupMaximumFluctuationCoefficient);
-            configuration.ResultGroupMinimumFluctuationCoefficient = Clamp(configuration.ResultGroupMinimumFluctuationCoefficient, 0.0, 1.0);
-            configuration.ResultGroupMaximumFluctuationCoefficient = Clamp(
-                configuration.ResultGroupMaximumFluctuationCoefficient,
-                configuration.ResultGroupMinimumFluctuationCoefficient,
-                1.0);
-            configuration.ResponseTimeThresholdSeconds = Clamp(configuration.ResponseTimeThresholdSeconds, 0.01, 100000.0);
-            configuration.ResponseTimeBelowThresholdMaximumDifferenceSeconds = Clamp(
-                configuration.ResponseTimeBelowThresholdMaximumDifferenceSeconds,
-                0.01,
-                100000.0);
-            configuration.ResponseTimeAboveThresholdMaximumDifferenceSeconds = Clamp(
-                configuration.ResponseTimeAboveThresholdMaximumDifferenceSeconds,
-                0.01,
-                100000.0);
             return configuration;
+        }
+
+        public static void ValidateDirectLimitConfiguration(GenerationConfiguration configuration)
+        {
+            if (double.IsNaN(configuration.DirectUpperLimitTargetRatio) || double.IsInfinity(configuration.DirectUpperLimitTargetRatio) ||
+                configuration.DirectUpperLimitTargetRatio <= 0 || configuration.DirectUpperLimitTargetRatio >= 1 ||
+                double.IsNaN(configuration.DirectLowerLimitTargetRatio) || double.IsInfinity(configuration.DirectLowerLimitTargetRatio) ||
+                configuration.DirectLowerLimitTargetRatio <= 1 ||
+                double.IsNaN(configuration.DirectLimitRelativeFluctuation) || double.IsInfinity(configuration.DirectLimitRelativeFluctuation) ||
+                configuration.DirectLimitRelativeFluctuation < 0 || configuration.DirectLimitRelativeFluctuation >= 1)
+                throw new InvalidOperationException("直接限值配置无效：上限目标比例须在 0–1 之间，下限目标比例须大于 1，独立波动须在 0–1 之间。");
         }
 
         private static string NormalizeShortcutKey(string value)
@@ -246,19 +265,5 @@ namespace ExcelCalibrationAddin.Core.Services
             return normalized;
         }
 
-        private static int Clamp(int value, int minimum, int maximum)
-        {
-            return Math.Max(minimum, Math.Min(maximum, value));
-        }
-
-        private static double Clamp(double value, double minimum, double maximum)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value))
-            {
-                return minimum;
-            }
-
-            return Math.Max(minimum, Math.Min(maximum, value));
-        }
     }
 }

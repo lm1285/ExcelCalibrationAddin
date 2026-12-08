@@ -7,7 +7,7 @@ namespace ExcelCalibrationAddin.Host.Interop
 {
     public sealed partial class ExcelInteropWriter
     {
-        private static bool TryWriteDenseRange(dynamic worksheet, Contracts.CellRange range, IReadOnlyList<string> values)
+        private static bool TryWriteDenseRange(dynamic worksheet, Contracts.CellRange range, IReadOnlyList<object> values)
         {
             var rowCount = range.EndRow - range.StartRow + 1;
             var columnCount = range.EndColumn - range.StartColumn + 1;

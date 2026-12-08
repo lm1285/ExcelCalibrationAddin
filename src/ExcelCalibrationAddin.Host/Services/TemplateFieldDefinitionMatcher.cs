@@ -14,7 +14,12 @@ namespace ExcelCalibrationAddin.Host.Services
             TemplateRegionRole.MeasurementValue,
             TemplateRegionRole.ErrorValue,
             TemplateRegionRole.TechnicalRequirement,
-            TemplateRegionRole.RangeValue
+            TemplateRegionRole.RangeValue,
+            TemplateRegionRole.CurveStandardSeries,
+            TemplateRegionRole.CurveMeasurementSeries,
+            TemplateRegionRole.CurveSlope,
+            TemplateRegionRole.CurveIntercept,
+            TemplateRegionRole.CurveCorrelation
         };
 
         public static bool IsCompatible(TemplateFieldDefinition saved, TemplateFieldDefinition current)
@@ -29,6 +34,12 @@ namespace ExcelCalibrationAddin.Host.Services
                 return false;
             }
 
+            if (saved.ItemKind != TemplateItemKind.Unknown && current.ItemKind != TemplateItemKind.Unknown &&
+                saved.ItemKind != current.ItemKind)
+            {
+                return false;
+            }
+
             foreach (var role in CriticalRoles)
             {
                 var savedRegion = FindRegion(saved, role);
@@ -36,6 +47,16 @@ namespace ExcelCalibrationAddin.Host.Services
                 if (savedRegion == null && currentRegion == null) continue;
                 if (savedRegion == null || currentRegion == null) return false;
                 if (!SameRelativeRange(saved.SectionRange, savedRegion.Range, current.SectionRange, currentRegion.Range))
+                {
+                    return false;
+                }
+                if (savedRegion.Axis != HeaderAxis.Unknown && currentRegion.Axis != HeaderAxis.Unknown &&
+                    savedRegion.Axis != currentRegion.Axis)
+                {
+                    return false;
+                }
+                if (savedRegion.Cardinality != FieldCardinality.Unknown && currentRegion.Cardinality != FieldCardinality.Unknown &&
+                    savedRegion.Cardinality != currentRegion.Cardinality)
                 {
                     return false;
                 }
@@ -63,7 +84,35 @@ namespace ExcelCalibrationAddin.Host.Services
                 }
             }
 
+            if (!SameHeaderDefinitions(saved.RowHeaders, current.RowHeaders, saved.SectionRange, current.SectionRange))
+            {
+                return false;
+            }
+
             return true;
+        }
+
+        private static bool SameHeaderDefinitions(
+            IReadOnlyList<TemplateHeaderDefinition> saved,
+            IReadOnlyList<TemplateHeaderDefinition> current,
+            CellRange savedSection,
+            CellRange currentSection)
+        {
+            var left = (saved ?? new List<TemplateHeaderDefinition>()).Where(item => item != null)
+                .Select(item => new { item.Axis, item.Level, Row = item.Row - (savedSection?.StartRow ?? 1), Column = item.Column - (savedSection?.StartColumn ?? 1), Shape = Shape(item.Range, savedSection) })
+                .OrderBy(item => item.Axis).ThenBy(item => item.Level).ThenBy(item => item.Row).ThenBy(item => item.Column).ToList();
+            var right = (current ?? new List<TemplateHeaderDefinition>()).Where(item => item != null)
+                .Select(item => new { item.Axis, item.Level, Row = item.Row - (currentSection?.StartRow ?? 1), Column = item.Column - (currentSection?.StartColumn ?? 1), Shape = Shape(item.Range, currentSection) })
+                .OrderBy(item => item.Axis).ThenBy(item => item.Level).ThenBy(item => item.Row).ThenBy(item => item.Column).ToList();
+            return left.Count == 0 || right.Count == 0 || left.SequenceEqual(right);
+        }
+
+        private static string Shape(CellRange range, CellRange section)
+        {
+            if (range == null) return string.Empty;
+            var row = range.StartRow - (section?.StartRow ?? 1);
+            var column = range.StartColumn - (section?.StartColumn ?? 1);
+            return row + ":" + column + ":" + (range.EndRow - range.StartRow + 1) + ":" + (range.EndColumn - range.StartColumn + 1);
         }
 
         private static bool IsPersistedLayoutOnly(TemplateFieldDefinition definition)

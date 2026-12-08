@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Windows.Forms;
 using ExcelCalibrationAddin.Core.Models;
+using ExcelCalibrationAddin.Core.Services;
 
 namespace ExcelCalibrationAddin.Vsto
 {
@@ -32,6 +33,11 @@ namespace ExcelCalibrationAddin.Vsto
         private readonly ModernNumericInput _absoluteMaxInput = new ModernNumericInput();
         private readonly ModernNumericInput _minimumRequirementMinInput = new ModernNumericInput();
         private readonly ModernNumericInput _minimumRequirementMaxInput = new ModernNumericInput();
+        private readonly ComboBox _presetSelector = new ComboBox();
+        private readonly ModernNumericInput _directUpperRatio = new ModernNumericInput();
+        private readonly ModernNumericInput _directLowerRatio = new ModernNumericInput();
+        private readonly ModernNumericInput _directFluctuation = new ModernNumericInput();
+        private bool _bindingPreset;
         private readonly ModernNumericInput _measurementGroupMinimumFluctuationInput = new ModernNumericInput();
         private readonly ModernNumericInput _measurementGroupMaximumFluctuationInput = new ModernNumericInput();
         private readonly ModernNumericInput _resultGroupMinimumFluctuationInput = new ModernNumericInput();
@@ -236,6 +242,22 @@ namespace ExcelCalibrationAddin.Vsto
             AddPageHeading(grid, "偏差方向与允差区间");
             AddDivider(grid);
             grid.Controls.Add(CreateShortcutSection());
+            _presetSelector.DropDownStyle = ComboBoxStyle.DropDownList;
+            _presetSelector.Items.AddRange(new object[] { "较小偏差", "常规", "接近限值" });
+            _presetSelector.Width = 180;
+            _presetSelector.AccessibleName = "随机偏差预设";
+            _presetSelector.SelectedIndexChanged += (_, __) =>
+            {
+                if (_bindingPreset || _presetSelector.SelectedItem == null) return;
+                var preset = new GenerationConfiguration();
+                GenerationConfigurationResolver.ApplyPreset(preset, _presetSelector.SelectedItem.ToString());
+                _absoluteMinInput.Value = (decimal)preset.AbsoluteErrorMinimumCoefficient;
+                _absoluteMaxInput.Value = (decimal)preset.AbsoluteErrorMaximumCoefficient;
+                _minimumRequirementMinInput.Value = (decimal)preset.MinimumRequirementMinimumCoefficient;
+                _minimumRequirementMaxInput.Value = (decimal)preset.MinimumRequirementMaximumCoefficient;
+            };
+            grid.Controls.Add(CreateSettingRow("偏差预设（可继续修改区间）", _presetSelector,
+                "预设应用于下方 ≤/＜ 与 ＞/≥ 区间。所选档位与人工修改值一起保存；直接限值的目标中心单独设置。"));
 
             ConfigureEnableButton(_sameDirectionEnableButton);
             grid.Controls.Add(CreateSettingRow(
@@ -285,6 +307,12 @@ namespace ExcelCalibrationAddin.Vsto
                 _minimumRequirementMaxInput,
                 1M,
                 10M));
+            grid.Controls.Add(CreateSingleRangeSection("无标准值 ≤/＜ 目标比例", "限值 ×", _directUpperRatio, 0.001M, 0.999M,
+                "默认 0.2。例如技术要求 ≤50，目标中心为 10。"));
+            grid.Controls.Add(CreateSingleRangeSection("无标准值 ＞/≥ 目标比例", "限值 ×", _directLowerRatio, 1.001M, 10M,
+                "默认 1.1。例如技术要求 ≥50，目标中心为 55。"));
+            grid.Controls.Add(CreateSingleRangeSection("直接限值目标周围波动", "比例 ±", _directFluctuation, 0M, 0.99M,
+                "独立于目标比例设置，默认 0；舍入后仍须满足全部技术要求。"));
             return grid;
         }
 
@@ -484,7 +512,7 @@ namespace ExcelCalibrationAddin.Vsto
             grid.Controls.Add(divider);
         }
 
-        private TableLayoutPanel CreateSettingRow(string title, Button enableButton, string info)
+        private TableLayoutPanel CreateSettingRow(string title, Control enableButton, string info)
         {
             var row = new TableLayoutPanel
             {
@@ -497,7 +525,7 @@ namespace ExcelCalibrationAddin.Vsto
                 BackColor = SurfaceColor
             };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70F));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, enableButton is ComboBox ? 180F : 70F));
             var titleBlock = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -906,6 +934,13 @@ namespace ExcelCalibrationAddin.Vsto
 
         private void Bind(GenerationConfiguration configuration)
         {
+            _bindingPreset = true;
+            _presetSelector.SelectedItem = configuration.SelectedPreset;
+            if (_presetSelector.SelectedIndex < 0) _presetSelector.SelectedItem = "常规";
+            _bindingPreset = false;
+            _directUpperRatio.Value = (decimal)configuration.DirectUpperLimitTargetRatio;
+            _directLowerRatio.Value = (decimal)configuration.DirectLowerLimitTargetRatio;
+            _directFluctuation.Value = (decimal)configuration.DirectLimitRelativeFluctuation;
             SetEnableButtonState(_sameDirectionEnableButton, configuration.UseSameDeviationDirection);
             SetEnableButtonState(_independentDeviationEnableButton, configuration.UseIndependentDeviationControl);
             _sameDirectionEnableButton.Click += (_, __) => SetEnableButtonState(_sameDirectionEnableButton, !IsEnabled(_sameDirectionEnableButton));
@@ -966,6 +1001,12 @@ namespace ExcelCalibrationAddin.Vsto
 
             Configuration = new GenerationConfiguration
             {
+                ConfigurationVersion = Guid.NewGuid().ToString("N"),
+                SelectedPreset = _presetSelector.SelectedItem?.ToString() ?? "常规",
+                OverriddenProperties = Configuration.OverriddenProperties,
+                DirectUpperLimitTargetRatio = (double)_directUpperRatio.Value,
+                DirectLowerLimitTargetRatio = (double)_directLowerRatio.Value,
+                DirectLimitRelativeFluctuation = (double)_directFluctuation.Value,
                 GenerateShortcutKey = (_shortcutKeyInput.Text ?? string.Empty).Trim().ToUpperInvariant(),
                 DefaultDistribution = "Normal",
                 ResultCalculationMethod = "FormulaBackCalculation",
@@ -1016,6 +1057,12 @@ namespace ExcelCalibrationAddin.Vsto
 
             return new GenerationConfiguration
             {
+                ConfigurationVersion = configuration.ConfigurationVersion,
+                SelectedPreset = configuration.SelectedPreset,
+                OverriddenProperties = configuration.OverriddenProperties == null ? null : new System.Collections.Generic.List<string>(configuration.OverriddenProperties),
+                DirectUpperLimitTargetRatio = configuration.DirectUpperLimitTargetRatio,
+                DirectLowerLimitTargetRatio = configuration.DirectLowerLimitTargetRatio,
+                DirectLimitRelativeFluctuation = configuration.DirectLimitRelativeFluctuation,
                 GenerateShortcutKey = configuration.GenerateShortcutKey,
                 DefaultDistribution = configuration.DefaultDistribution,
                 ResultCalculationMethod = configuration.ResultCalculationMethod,

@@ -8,7 +8,7 @@ namespace ExcelCalibrationAddin.Host.Interop
 {
     public sealed partial class ExcelInteropSnapshotProvider
     {
-        private SheetSnapshot CaptureSheet(dynamic worksheet)
+        private SheetSnapshot CaptureSheet(dynamic worksheet, WorkbookSnapshot snapshot)
         {
             dynamic usedRange = worksheet.UsedRange;
             int usedRangeStartRow = Math.Max(1, SafeToInt(usedRange.Row));
@@ -20,7 +20,9 @@ namespace ExcelCalibrationAddin.Host.Interop
                 usedRangeStartRow,
                 usedRangeStartColumn,
                 rowCount,
-                columnCount);
+                columnCount, out bool scanTruncated);
+            if (scanTruncated)
+                snapshot.MatchEvidenceDiagnostic = "当前工作表扫描区域超过读取上限，不能将未扫描项目视为允许缺省。";
             RecognitionProgress.Report(20, $"正在读取区域 {BuildRangeShape(scanAreas, rowCount, columnCount)}...");
 
             var sheet = new SheetSnapshot
@@ -50,7 +52,7 @@ namespace ExcelCalibrationAddin.Host.Interop
                 var values = ReadMatrix(scanRange.Value2, area.RowCount, area.ColumnCount);
                 var formulas = ReadMatrix(scanRange.Formula, area.RowCount, area.ColumnCount);
                 var formulasR1C1 = ReadMatrix(scanRange.FormulaR1C1, area.RowCount, area.ColumnCount);
-                var numberFormats = ReadMatrix(scanRange.NumberFormat, area.RowCount, area.ColumnCount);
+                var numberFormats = ReadNumberFormats(scanRange, area.RowCount, area.ColumnCount);
                 var displayValues = ReadMatrix(scanRange.Text, area.RowCount, area.ColumnCount);
 
                 for (var rowOffset = 1; rowOffset <= area.RowCount; rowOffset++)
@@ -94,6 +96,7 @@ namespace ExcelCalibrationAddin.Host.Interop
             }
             ApplyMergedRanges(sheet, mergedRanges);
             sheet.Headers.AddRange(BuildHeaderPaths(sheet));
+            sheet.RowHeaders.AddRange(BuildRowHeaderPaths(sheet));
             return sheet;
         }
 
@@ -106,6 +109,7 @@ namespace ExcelCalibrationAddin.Host.Interop
             };
 
             var scanAreas = new List<ScanArea>();
+            var capturedCells = new HashSet<(int Row, int Column)>();
             foreach (var range in ranges)
             {
                 var rowCount = range.EndRow - range.StartRow + 1;
@@ -129,7 +133,7 @@ namespace ExcelCalibrationAddin.Host.Interop
                 var values = ReadMatrix(excelRange.Value2, rowCount, columnCount);
                 var formulas = ReadMatrix(excelRange.Formula, rowCount, columnCount);
                 var formulasR1C1 = ReadMatrix(excelRange.FormulaR1C1, rowCount, columnCount);
-                var numberFormats = ReadMatrix(excelRange.NumberFormat, rowCount, columnCount);
+                var numberFormats = ReadNumberFormats(excelRange, rowCount, columnCount);
                 var displayValues = ReadMatrix(excelRange.Text, rowCount, columnCount);
 
                 for (var rowOffset = 1; rowOffset <= rowCount; rowOffset++)
@@ -138,6 +142,7 @@ namespace ExcelCalibrationAddin.Host.Interop
                     {
                         var row = range.StartRow + rowOffset - 1;
                         var column = range.StartColumn + columnOffset - 1;
+                        if (!capturedCells.Add((row, column))) continue;
                         var rawValueText = SafeToString(values[rowOffset, columnOffset]);
                         var displayText = SafeToString(displayValues[rowOffset, columnOffset]);
                         var formula = NormalizeFormula(formulas[rowOffset, columnOffset]);
@@ -164,8 +169,29 @@ namespace ExcelCalibrationAddin.Host.Interop
             }
             ApplyMergedRanges(sheet, mergedRanges);
             sheet.Headers.AddRange(BuildHeaderPaths(sheet));
+            sheet.RowHeaders.AddRange(BuildRowHeaderPaths(sheet));
             return sheet;
         }
 
+        private static object[,] ReadNumberFormats(dynamic range, int rowCount, int columnCount)
+        {
+            object format = range.NumberFormat;
+            if (format != null && format != DBNull.Value)
+            {
+                return ReadMatrix(format, rowCount, columnCount);
+            }
+
+            // Excel returns Null for a range with mixed number formats.
+            var formats = new object[rowCount + 1, columnCount + 1];
+            for (var row = 1; row <= rowCount; row++)
+            {
+                for (var column = 1; column <= columnCount; column++)
+                {
+                    formats[row, column] = range.Cells[row, column].NumberFormat;
+                }
+            }
+
+            return formats;
+        }
     }
 }

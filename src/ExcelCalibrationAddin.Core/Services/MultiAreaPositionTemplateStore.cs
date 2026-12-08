@@ -119,9 +119,19 @@ namespace ExcelCalibrationAddin.Core.Services
                 return new List<MultiAreaPositionTemplate>();
             }
 
-            var content = File.ReadAllText(_path);
-            var templates = JsonConvert.DeserializeObject<List<MultiAreaPositionTemplate>>(content) ??
-                            new List<MultiAreaPositionTemplate>();
+            List<MultiAreaPositionTemplate> templates;
+            try
+            {
+                var content = File.ReadAllText(_path);
+                templates = JsonConvert.DeserializeObject<List<MultiAreaPositionTemplate>>(content) ?? new List<MultiAreaPositionTemplate>();
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is JsonException || error is Newtonsoft.Json.JsonReaderException)
+            {
+                var backup = _path + ".bak";
+                if (!File.Exists(backup)) throw new InvalidOperationException("多区域模板文件损坏，且没有可恢复备份。", error);
+                try { templates = JsonConvert.DeserializeObject<List<MultiAreaPositionTemplate>>(File.ReadAllText(backup)) ?? new List<MultiAreaPositionTemplate>(); }
+                catch (Exception backupError) { throw new InvalidOperationException("多区域模板文件及其备份均损坏。", backupError); }
+            }
             foreach (var template in templates)
             {
                 template.Validate();
@@ -141,7 +151,23 @@ namespace ExcelCalibrationAddin.Core.Services
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(_path, JsonConvert.SerializeObject(templates, Formatting.Indented));
+            var temporary = _path + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                var content = JsonConvert.SerializeObject(templates, Formatting.Indented);
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                {
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(content);
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+                if (File.Exists(_path)) File.Replace(temporary, _path, _path + ".bak", true);
+                else File.Move(temporary, _path);
+            }
+            finally
+            {
+                if (File.Exists(temporary)) File.Delete(temporary);
+            }
         }
     }
 }

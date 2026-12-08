@@ -45,6 +45,12 @@ namespace ExcelCalibrationAddin.Vsto
                     cachedState.ExactFingerprint);
                 cachedState.GenerationWarningMessages = writeResult?.WarningMessages ?? new List<string>();
             }
+            catch (ExcelCalibrationAddin.Host.Services.TemplateMatchValidationException exception)
+            {
+                cachedState.CanGenerate = false;
+                cachedState.MatchStatusDetail = exception.Message;
+                throw;
+            }
             finally
             {
                 writeWatch.Stop();
@@ -57,16 +63,15 @@ namespace ExcelCalibrationAddin.Vsto
             {
                 WorkbookName = cachedState.WorkbookName,
                 ExactFingerprint = cachedState.ExactFingerprint,
-                RemoteTemplateId = cachedState.RemoteTemplateId,
-                RemoteTemplateName = cachedState.RemoteTemplateName,
-                RemoteStatus = cachedState.RemoteStatus,
-                RemoteDetail = cachedState.RemoteDetail,
+                TemplateId = cachedState.TemplateId,
+                TemplateName = cachedState.TemplateName,
+                TemplateStatus = cachedState.TemplateStatus,
+                TemplateDetail = cachedState.TemplateDetail,
                 MatchStatus = cachedState.MatchStatus,
                 MatchStatusDetail = cachedState.MatchStatusDetail,
                 RecognitionStatusDetail = cachedState.RecognitionStatusDetail,
                 FingerprintStatusDetail = cachedState.FingerprintStatusDetail,
                 LocalMatchStatusDetail = cachedState.LocalMatchStatusDetail,
-                RemoteMatchStatusDetail = cachedState.RemoteMatchStatusDetail,
                 DraftRuleStatusDetail = cachedState.DraftRuleStatusDetail,
                 LocalTemplateStatus = cachedState.LocalTemplateStatus,
                 LocalTemplateStatusDetail = cachedState.LocalTemplateStatusDetail,
@@ -131,8 +136,11 @@ namespace ExcelCalibrationAddin.Vsto
             _lastGenerationState.DraftRules = rules ?? new List<MeasurementRule>();
             _lastGenerationState.AppliedGenerationConfiguration = generationConfiguration ?? LoadGenerationConfiguration();
             _lastGenerationState.GenerationWarningMessages = ResolveGenerationWarnings();
-            _lastGenerationState.CanGenerate = _lastGenerationState.DraftRules.Count > 0 &&
-                !_lastGenerationState.DraftRules.Any(rule => !string.IsNullOrWhiteSpace(rule?.RecognitionError));
+            _lastGenerationState.CanGenerate = _lastGenerationState.DraftRules.Any(rule => rule?.IsEnabled == true &&
+                !ExcelCalibrationAddin.Contracts.MeasurementRuleSemantics.IsTextDescription(rule)) &&
+                !_lastGenerationState.DraftRules.Any(rule => rule != null &&
+                    !ExcelCalibrationAddin.Contracts.MeasurementRuleSemantics.IsTextDescription(rule) &&
+                    !string.IsNullOrWhiteSpace(rule.RecognitionError));
             _lastGenerationState.IsFeatureBlocked = false;
 
             if (!string.IsNullOrWhiteSpace(workbookKey))
@@ -159,8 +167,11 @@ namespace ExcelCalibrationAddin.Vsto
             _lastGenerationState.DraftRules = rules ?? new List<MeasurementRule>();
             _lastGenerationState.AppliedGenerationConfiguration = generationConfiguration ?? LoadGenerationConfiguration();
             _lastGenerationState.GenerationWarningMessages = new List<string>();
-            _lastGenerationState.CanGenerate = _lastGenerationState.DraftRules.Count > 0 &&
-                !_lastGenerationState.DraftRules.Any(rule => !string.IsNullOrWhiteSpace(rule?.RecognitionError));
+            _lastGenerationState.CanGenerate = _lastGenerationState.DraftRules.Any(rule => rule?.IsEnabled == true &&
+                !ExcelCalibrationAddin.Contracts.MeasurementRuleSemantics.IsTextDescription(rule)) &&
+                !_lastGenerationState.DraftRules.Any(rule => rule != null &&
+                    !ExcelCalibrationAddin.Contracts.MeasurementRuleSemantics.IsTextDescription(rule) &&
+                    !string.IsNullOrWhiteSpace(rule.RecognitionError));
             _lastGenerationState.IsFeatureBlocked = false;
             _lastGenerationState.ExactFingerprint = fingerprint?.ExactFingerprint ?? string.Empty;
             _lastGenerationState.Fingerprint = fingerprint;
@@ -183,6 +194,21 @@ namespace ExcelCalibrationAddin.Vsto
         private IReadOnlyList<string> ResolveGenerationWarnings()
         {
             return _lastGenerationState?.GenerationWarningMessages ?? new List<string>();
+        }
+
+        private static IReadOnlyDictionary<string, bool> CaptureTextDescriptionOverrides(TaskPaneState state)
+        {
+            return (state?.DraftRules ?? new List<MeasurementRule>())
+                .Where(rule => rule != null && rule.TextDescriptionOverride.HasValue)
+                .Select(rule => new
+                {
+                    Key = MeasurementRuleSemantics.TextDescriptionTitleKey(
+                        string.IsNullOrWhiteSpace(rule.FieldAlias) ? rule.FieldName : rule.FieldAlias),
+                    Value = rule.TextDescriptionOverride.Value
+                })
+                .Where(item => !string.IsNullOrWhiteSpace(item.Key))
+                .GroupBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.Last().Value, StringComparer.OrdinalIgnoreCase);
         }
 
     }

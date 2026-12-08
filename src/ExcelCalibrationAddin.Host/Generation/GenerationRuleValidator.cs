@@ -114,6 +114,14 @@ namespace ExcelCalibrationAddin.Host.Generation
             return requirementOperator;
         }
 
+        public static double ResolveDirectLimitThreshold(MeasurementRule rule)
+        {
+            var threshold = rule.FixedMpe.GetValueOrDefault();
+            var pattern = MpeValuePatternCodec.Parse(rule.MpeSource?.ValuePattern);
+            return ResolveUpperLimitUnit(rule) == "s" && pattern != null && Math.Abs(pattern.ScaleFactor - 0.01) < 1e-12
+                ? threshold / pattern.ScaleFactor : threshold;
+        }
+
         public static string ResolveUpperLimitUnit(MeasurementRule rule)
         {
             var pattern = MpeValuePatternCodec.Parse(rule?.MpeSource?.ValuePattern);
@@ -186,7 +194,7 @@ namespace ExcelCalibrationAddin.Host.Generation
 
         public static bool IsNonNumericRule(MeasurementRule rule)
         {
-            return ResolveRuleName(rule).IndexOf("外观", StringComparison.OrdinalIgnoreCase) >= 0;
+            return MeasurementRuleSemantics.IsTextDescription(rule);
         }
 
         public static bool IsAlarmRule(MeasurementRule rule)

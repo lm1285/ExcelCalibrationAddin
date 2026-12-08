@@ -38,13 +38,10 @@ namespace ExcelCalibrationAddin.Vsto
         private readonly object _workbookMatchTaskLock = new object();
         private Task _activeWorkbookMatchTask = Task.CompletedTask;
         private string _activeWorkbookMatchKey = string.Empty;
-        private Task _startupTemplateSyncTask = Task.CompletedTask;
         private bool _isWritingGeneratedValues;
-        private DailySyncScheduler _dailySyncScheduler;
         private YingdaoAutomationServer _yingdaoAutomationServer;
         private Process _yingdaoAutomationBridge;
         private SynchronizationContext _excelUiSynchronizationContext;
-        private System.Threading.Timer _serviceStatusTimer;
 
         internal void ToggleTaskPane()
         {

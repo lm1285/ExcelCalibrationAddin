@@ -33,8 +33,14 @@ namespace ExcelCalibrationAddin.Host.Services
             var definition = new TemplateFieldDefinition
             {
                 ProjectName = mapping.ProjectName,
+                ItemKind = TemplateTextNormalizer.SuggestItemKind(mapping.ProjectName),
+                InstanceKey = TemplateTextNormalizer.BuildInstanceKey(mapping.ProjectName,
+                    (sheet.Cells ?? new List<CellMeta>()).Where(cell => mapping.SectionRange == null ||
+                        (cell.Row >= mapping.SectionRange.StartRow && cell.Row <= mapping.SectionRange.EndRow))
+                        .Select(cell => cell.Text)),
                 SectionRange = CloneRange(mapping.SectionRange),
-                Headers = BuildFieldHeaders(sheet, mapping, ranges.Values)
+                Headers = BuildFieldHeaders(sheet, mapping, ranges.Values),
+                RowHeaders = BuildRowFieldHeaders(sheet, mapping, ranges.Values)
             };
 
             foreach (var pair in ranges)
@@ -49,6 +55,12 @@ namespace ExcelCalibrationAddin.Host.Services
                 AddConstraintRegion(definition, sheet, mapping, ranges, TemplateRegionRole.TechnicalRequirement, constraint?.MpeSource?.Range);
                 AddConstraintRegion(definition, sheet, mapping, ranges, TemplateRegionRole.Result, constraint?.ResultSource?.Range);
             }
+
+            definition.Bindings = definition.Regions
+                .Where(region => region != null && region.Range != null)
+                .Select(region => BuildBinding(sheet, region))
+                .ToList();
+            definition.MeasurementGroups = BuildMeasurementGroups(mapping, definition);
 
             return definition;
         }
@@ -83,7 +95,7 @@ namespace ExcelCalibrationAddin.Host.Services
                     StartColumn = ranges.Min(range => range.StartColumn),
                     EndColumn = ranges.Max(range => range.EndColumn)
                 };
-            return Build(sheet, new TemplateRegionMapping
+            var definition = Build(sheet, new TemplateRegionMapping
             {
                 ProjectName = string.IsNullOrWhiteSpace(rule.FieldAlias) ? rule.FieldName : rule.FieldAlias,
                 SectionRange = section,
@@ -104,8 +116,54 @@ namespace ExcelCalibrationAddin.Host.Services
                     CombineRowRanges(rule.RowMappings, mapping => mapping.UncertaintyRange),
                 ResultRange = CloneRange(rule.ResultSource?.Range) ??
                     CombineRowRanges(rule.RowMappings, mapping => mapping.ResultRange),
+                CurveStandardSeriesRange = ExistingRegionRange(rule, TemplateRegionRole.CurveStandardSeries),
+                CurveMeasurementSeriesRange = ExistingRegionRange(rule, TemplateRegionRole.CurveMeasurementSeries),
+                CurveSlopeRange = ExistingRegionRange(rule, TemplateRegionRole.CurveSlope),
+                CurveInterceptRange = ExistingRegionRange(rule, TemplateRegionRole.CurveIntercept),
+                CurveCorrelationRange = ExistingRegionRange(rule, TemplateRegionRole.CurveCorrelation),
                 AdditionalJudgementConstraints = MeasurementRuleCloner.CloneJudgementConstraints(rule.AdditionalJudgementConstraints)
             });
+            PopulateMeasurementPoints(definition, rule);
+            return definition;
+        }
+
+        private static CellRange ExistingRegionRange(MeasurementRule rule, TemplateRegionRole role)
+        {
+            return CloneRange((rule?.TemplateDefinition?.Regions ?? new List<TemplateRegionDefinition>())
+                .FirstOrDefault(region => region?.Role == role)?.Range);
+        }
+
+        private static void PopulateMeasurementPoints(TemplateFieldDefinition definition, MeasurementRule rule)
+        {
+            var group = definition?.MeasurementGroups?.FirstOrDefault();
+            if (group == null || rule?.RowMappings == null)
+                return;
+
+            group.Points = rule.RowMappings
+                .Where(mapping => mapping != null)
+                .Select((mapping, index) => new MeasurementPoint
+                {
+                    PointId = string.IsNullOrWhiteSpace(mapping.MeasurementPointId)
+                        ? definition.InstanceKey + "|point:" + (index + 1)
+                        : mapping.MeasurementPointId,
+                    ItemId = definition.ProjectName,
+                    GroupId = string.IsNullOrWhiteSpace(mapping.MeasurementGroupId)
+                        ? group.GroupId
+                        : mapping.MeasurementGroupId,
+                    InstanceKey = string.IsNullOrWhiteSpace(mapping.InstanceKey)
+                        ? definition.InstanceKey
+                        : mapping.InstanceKey,
+                    Ordinal = mapping.RowOrdinal ?? index + 1,
+                    MeasurementCells = (mapping.MeasurementCells ?? new List<CellAddress>())
+                        .Where(cell => cell != null)
+                        .Select(cell => new CellAddress { Row = cell.Row, Column = cell.Column })
+                        .ToList(),
+                    Status = mapping.IsComplete ? RecognitionStatus.Confirmed : RecognitionStatus.Blocked,
+                    Diagnostics = string.IsNullOrWhiteSpace(mapping.RecognitionError)
+                        ? new List<string>()
+                        : new List<string> { mapping.RecognitionError }
+                })
+                .ToList();
         }
 
         private static CellRange CombineRowRanges(
@@ -168,11 +226,7 @@ namespace ExcelCalibrationAddin.Host.Services
                 cell.Anchor?.Text,
                 cell.Anchor?.RawValueText
             }));
-            var formatUnit = _numberFormatInterpreter.Interpret(formatCell?.NumberFormat).UnitSuffix;
-            if (string.IsNullOrWhiteSpace(formatUnit))
-            {
-                formatUnit = TemplateUnitParser.Extract(formatCell?.NumberFormat);
-            }
+            var formatUnit = ResolveFormatUnit(_numberFormatInterpreter, formatCell?.NumberFormat);
             var headerUnit = TemplateUnitParser.Extract(headerCells.Select(cell => cell.Anchor?.Text));
             var unit = !string.IsNullOrWhiteSpace(displayUnit)
                 ? displayUnit
@@ -190,6 +244,9 @@ namespace ExcelCalibrationAddin.Host.Services
             var definition = new TemplateRegionDefinition
             {
                 Role = role,
+                Axis = InferAxis(range),
+                Cardinality = InferCardinality(range),
+                BindingId = BuildBindingId(role, range, mapping.SectionRange),
                 Range = CloneRange(range),
                 HeaderRange = CloneRange(headerRange),
                 HeaderPath = headerCells
@@ -234,6 +291,117 @@ namespace ExcelCalibrationAddin.Host.Services
             }
 
             return definition;
+        }
+
+        internal static string ResolveFormatUnit(NumberFormatInterpreter interpreter, string numberFormat)
+        {
+            var unit = interpreter.Interpret(numberFormat).UnitSuffix;
+            return string.IsNullOrWhiteSpace(unit) ? TemplateUnitParser.Extract(numberFormat) : unit;
+        }
+
+        private static List<TemplateHeaderDefinition> BuildRowFieldHeaders(
+            SheetSnapshot sheet,
+            TemplateRegionMapping mapping,
+            IEnumerable<CellRange> ranges)
+        {
+            var validRanges = (ranges ?? Enumerable.Empty<CellRange>()).Where(range => range != null).ToList();
+            if (mapping?.SectionRange == null || validRanges.Count == 0 || sheet?.RowHeaders == null)
+                return new List<TemplateHeaderDefinition>();
+
+            var firstDataRow = validRanges.Min(range => range.StartRow);
+            var firstDataColumn = validRanges.Min(range => range.StartColumn);
+            return sheet.RowHeaders
+                .Where(header => header != null && header.Row >= mapping.SectionRange.StartRow &&
+                    header.Row <= mapping.SectionRange.EndRow &&
+                    (header.Row < firstDataRow || header.Column < firstDataColumn))
+                .Select(header => new TemplateHeaderDefinition
+                {
+                    Level = header.Levels?.Count ?? 0,
+                    Row = header.Row,
+                    Column = header.Column,
+                    Axis = HeaderAxis.Row,
+                    Range = CloneRange(header.Range),
+                    Text = (header.FullText ?? string.Empty).Trim(),
+                    Unit = TemplateUnitParser.Extract(header.FullText),
+                    NumberFormat = string.Empty
+                })
+                .Where(header => !string.IsNullOrWhiteSpace(header.Text))
+                .GroupBy(header => header.Range?.ToString() ?? header.Text, StringComparer.Ordinal)
+                .Select(group => group.First())
+                .ToList();
+        }
+
+        private static FieldBinding BuildBinding(SheetSnapshot sheet, TemplateRegionDefinition region)
+        {
+            var cells = GetLogicalCells(sheet, region.Range);
+            return new FieldBinding
+            {
+                BindingId = region.BindingId,
+                Role = region.Role,
+                Region = CloneRange(region.Range),
+                LogicalCells = cells.Select(cell => cell.Range)
+                    .SelectMany(range => Enumerable.Range(range.StartRow, range.EndRow - range.StartRow + 1)
+                        .SelectMany(row => Enumerable.Range(range.StartColumn, range.EndColumn - range.StartColumn + 1)
+                            .Select(column => new CellAddress { Row = row, Column = column })))
+                    .ToList(),
+                HeaderPath = new List<string>(region.HeaderPath ?? new List<string>()),
+                Axis = region.Axis,
+                Cardinality = region.Cardinality,
+                Unit = region.Unit,
+                NumberFormat = region.NumberFormat,
+                Source = RecognitionSource.Automatic,
+                Status = RecognitionStatus.Confirmed,
+                Confidence = 0.85,
+                FormulaEvidence = (region.FormulaVariants ?? new List<TemplateFormulaDefinition>())
+                    .Where(formula => formula != null && !string.IsNullOrWhiteSpace(formula.Formula))
+                    .Select(formula => formula.Formula).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            };
+        }
+
+        private static List<MeasurementGroup> BuildMeasurementGroups(TemplateRegionMapping mapping, TemplateFieldDefinition definition)
+        {
+            var group = new MeasurementGroup
+            {
+                GroupId = "GROUP:" + TemplateTextNormalizer.NormalizeTitle(mapping.ProjectName),
+                Kind = definition.ItemKind,
+                PrimaryAxis = definition.Bindings.FirstOrDefault(binding => binding.Role == TemplateRegionRole.MeasurementValue)?.Axis ?? HeaderAxis.Unknown,
+                Bindings = definition.Bindings,
+                Status = definition.ItemKind == TemplateItemKind.TextDescription ? RecognitionStatus.Confirmed : RecognitionStatus.Candidate
+            };
+            return definition.Bindings.Count == 0 ? new List<MeasurementGroup>() : new List<MeasurementGroup> { group };
+        }
+
+        private static string BuildBindingId(TemplateRegionRole role, CellRange range, CellRange section)
+        {
+            if (range == null)
+            {
+                return role + ":empty";
+            }
+
+            var sectionStartRow = section?.StartRow ?? 1;
+            var sectionStartColumn = section?.StartColumn ?? 1;
+            return role + ":" + (range.StartRow - sectionStartRow) + ":" +
+                (range.StartColumn - sectionStartColumn) + ":" +
+                (range.EndRow - range.StartRow + 1) + ":" +
+                (range.EndColumn - range.StartColumn + 1);
+        }
+
+        private static HeaderAxis InferAxis(CellRange range)
+        {
+            if (range == null) return HeaderAxis.Unknown;
+            if (range.StartRow == range.EndRow && range.StartColumn == range.EndColumn) return HeaderAxis.Inline;
+            if (range.StartRow == range.EndRow) return HeaderAxis.Column;
+            if (range.StartColumn == range.EndColumn) return HeaderAxis.Row;
+            return HeaderAxis.Matrix;
+        }
+
+        private static FieldCardinality InferCardinality(CellRange range)
+        {
+            if (range == null) return FieldCardinality.Unknown;
+            if (range.StartRow == range.EndRow && range.StartColumn == range.EndColumn) return FieldCardinality.Scalar;
+            if (range.StartRow == range.EndRow) return FieldCardinality.ColumnSeries;
+            if (range.StartColumn == range.EndColumn) return FieldCardinality.RowSeries;
+            return FieldCardinality.Matrix;
         }
 
         private static List<TemplateRequirementValue> BuildRequirementValues(
@@ -340,6 +508,9 @@ namespace ExcelCalibrationAddin.Host.Services
                 .Select(cell => new TemplateHeaderDefinition
                 {
                     Level = cell.Range.StartRow - headerRange.StartRow + 1,
+                    Row = cell.Range.StartRow,
+                    Column = cell.Range.StartColumn,
+                    Axis = HeaderAxis.Column,
                     Range = CloneRange(cell.Range),
                     Text = (cell.Anchor?.Text ?? string.Empty).Trim(),
                     Unit = TemplateUnitParser.Extract(cell.Anchor?.Text, cell.Anchor?.NumberFormat),
@@ -416,7 +587,12 @@ namespace ExcelCalibrationAddin.Host.Services
                 [TemplateRegionRole.TechnicalRequirement] = mapping.TechnicalRequirementRange,
                 [TemplateRegionRole.RangeValue] = mapping.RangeValueRange,
                 [TemplateRegionRole.Uncertainty] = mapping.UncertaintyRange,
-                [TemplateRegionRole.Result] = mapping.ResultRange
+                [TemplateRegionRole.Result] = mapping.ResultRange,
+                [TemplateRegionRole.CurveStandardSeries] = mapping.CurveStandardSeriesRange,
+                [TemplateRegionRole.CurveMeasurementSeries] = mapping.CurveMeasurementSeriesRange,
+                [TemplateRegionRole.CurveSlope] = mapping.CurveSlopeRange,
+                [TemplateRegionRole.CurveIntercept] = mapping.CurveInterceptRange,
+                [TemplateRegionRole.CurveCorrelation] = mapping.CurveCorrelationRange
             };
         }
 

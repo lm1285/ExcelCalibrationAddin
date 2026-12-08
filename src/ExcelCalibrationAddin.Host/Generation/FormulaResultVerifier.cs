@@ -23,11 +23,17 @@ namespace ExcelCalibrationAddin.Host.Generation
             }
 
             new MeasurementRuleStructureAnalyzer().Apply(snapshot, rules);
-            foreach (var rule in rules.Where(item => item != null &&
-                                                    (item.ErrorFormula?.HasFormula == true ||
-                                                    GenerationRuleValidator.IsRepeatabilityRule(item))))
+            var currentRules = rules.Where(item => item != null && item.IsEnabled)
+                .SelectMany(RuntimeJudgementRules.Expand).ToList();
+            new MeasurementRuleStructureAnalyzer().Apply(snapshot, currentRules);
+            foreach (var rule in currentRules) RuntimeJudgementRules.VerifyCurrentLimits(snapshot, rule);
+            currentRules = new MeasurementRuleParameterResolver().Apply(snapshot, currentRules).ToList();
+            foreach (var rule in currentRules)
             {
+                if (rule.MpeSource?.Range != null && !rule.FixedMpe.HasValue)
+                    throw new InvalidOperationException("本轮技术要求无法解析：" + rule.MpeSource.Range);
                 GenerationRuleValidator.ValidateFormulaDependencies(rule);
+                RuntimeJudgementRules.VerifyDirectLimit(snapshot, rule);
                 VerifyRepeatabilityValues(snapshot, rule);
                 if (rule.ErrorFormula?.HasFormula == true)
                 {
@@ -44,8 +50,11 @@ namespace ExcelCalibrationAddin.Host.Generation
                     var overlay = MeasurementRuleCloner.Clone(rule);
                     overlay.AdditionalJudgementConstraints = new List<MeasurementJudgementConstraint>();
                     MeasurementJudgementConstraintHelper.Overlay(overlay, constraint);
+                    if (overlay.MpeSource?.Range != null && !overlay.FixedMpe.HasValue)
+                        throw new InvalidOperationException("本轮附属技术要求无法解析：" + overlay.MpeSource.Range);
                     VerifyRule(snapshot, overlay);
                 }
+                RuntimeJudgementRules.VerifyConclusions(snapshot, rule);
             }
         }
 
@@ -74,7 +83,11 @@ namespace ExcelCalibrationAddin.Host.Generation
             // the row mappings (or writable cells) as the authoritative set of
             // generated rows when that information is available.
             var generatedRows = ResolveGeneratedRows(rule);
-            if (generatedRows.Count > 0)
+            // A logical point can put measurements and summaries on different
+            // rows (e.g. Fourier repeats 5–7, indication 9, repeatability 10).
+            // Its already-sliced output range is authoritative in that case.
+            if (generatedRows.Count > 0 && generatedRows.Any(row =>
+                row >= rule.ErrorSource.Range.StartRow && row <= rule.ErrorSource.Range.EndRow))
             {
                 formulaCells = formulaCells
                     .Where(cell => IsFormulaForGeneratedRow(cell, generatedRows))
@@ -111,7 +124,7 @@ namespace ExcelCalibrationAddin.Host.Generation
                     throw new InvalidOperationException($"“{GenerationRuleValidator.ResolveRuleName(rule)}”公式验证失败：R{cell.Row}C{cell.Column} 的公式结果不可读。");
                 }
 
-                if (IsDisplayedAsZero(value, cell))
+                if (!MeasurementRuleSemantics.IsDirectLimit(rule) && IsDisplayedAsZero(value, cell))
                 {
                     if (GenerationRuleValidator.IsRepeatabilityRule(rule))
                     {
@@ -208,13 +221,15 @@ namespace ExcelCalibrationAddin.Host.Generation
 
         private static bool IsDisplayedAsZero(double value, CellMeta cell)
         {
-            var decimalPlaces = new NumberFormatInterpreter().Interpret(cell?.NumberFormat).DecimalPlaces;
-            if (!decimalPlaces.HasValue)
+            var format = new NumberFormatInterpreter().Interpret(cell?.NumberFormat);
+            if (!format.DecimalPlaces.HasValue)
             {
                 return Math.Abs(value) <= 1e-12;
             }
 
-            return Math.Abs(Math.Round(value, Math.Max(0, Math.Min(15, decimalPlaces.Value)))) <= 1e-12;
+            var displayValue = format.IsPercentage ? value * 100d : value;
+            if (format.IsScientificNotation && displayValue != 0) return false;
+            return Math.Abs(Math.Round(displayValue, Math.Max(0, Math.Min(15, format.DecimalPlaces.Value)))) <= 1e-12;
         }
 
         private static bool IsRequirementSatisfied(
@@ -228,12 +243,12 @@ namespace ExcelCalibrationAddin.Host.Generation
             switch (requirementOperator)
             {
                 case TechnicalRequirementOperator.LessThan:
-                    return magnitude < limit || (magnitude > limit && magnitude - limit <= tolerance);
+                    return magnitude < limit;
                 case TechnicalRequirementOperator.LessThanOrEqual:
                 case TechnicalRequirementOperator.PlusMinus:
                     return magnitude <= limit + tolerance;
                 case TechnicalRequirementOperator.GreaterThan:
-                    return magnitude > limit || (magnitude < limit && limit - magnitude <= tolerance);
+                    return magnitude > limit;
                 case TechnicalRequirementOperator.GreaterThanOrEqual:
                     return magnitude >= limit - tolerance;
                 default:
@@ -282,9 +297,9 @@ namespace ExcelCalibrationAddin.Host.Generation
         private static bool TryReadFormulaResult(CellMeta cell, ErrorFormulaInfo formula, out double value)
         {
             value = 0;
-            if (TryReadRawFormulaResult(cell?.RawValueText, out value))
+            if (!string.IsNullOrWhiteSpace(cell?.RawValueText))
             {
-                return true;
+                return TryReadRawFormulaResult(cell.RawValueText, out value);
             }
 
             var text = cell?.Text;
@@ -293,9 +308,10 @@ namespace ExcelCalibrationAddin.Host.Generation
                 return false;
             }
 
-            var match = NumberRegex.Match(text.Replace(",", string.Empty));
+            var match = Regex.Match(text.Trim().Replace(",", string.Empty), @"^([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*%?$");
             if (!match.Success ||
-                !double.TryParse(match.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                !double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                double.IsNaN(value) || double.IsInfinity(value))
             {
                 return false;
             }
@@ -319,7 +335,7 @@ namespace ExcelCalibrationAddin.Host.Generation
                 return false;
             }
 
-            return double.TryParse(
+            return (double.TryParse(
                        text,
                        NumberStyles.Float | NumberStyles.AllowThousands,
                        CultureInfo.InvariantCulture,
@@ -328,7 +344,7 @@ namespace ExcelCalibrationAddin.Host.Generation
                        text,
                        NumberStyles.Float | NumberStyles.AllowThousands,
                        CultureInfo.CurrentCulture,
-                       out value);
+                       out value)) && !double.IsNaN(value) && !double.IsInfinity(value);
         }
 
         private static HashSet<int> ResolveGeneratedRows(MeasurementRule rule)

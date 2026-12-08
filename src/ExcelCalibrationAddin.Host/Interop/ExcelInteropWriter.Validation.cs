@@ -7,7 +7,7 @@ namespace ExcelCalibrationAddin.Host.Interop
 {
     public sealed partial class ExcelInteropWriter
     {
-        private static void ValidateWriteRequest(Contracts.CellRange range, IReadOnlyList<string> values)
+        private static void ValidateWriteRequest(Contracts.CellRange range, IReadOnlyList<object> values)
         {
             if (range == null)
             {
@@ -32,9 +32,10 @@ namespace ExcelCalibrationAddin.Host.Interop
                 throw new InvalidOperationException("没有可写入的随机数。");
             }
 
-            if (values.Any(string.IsNullOrWhiteSpace))
+            if (values.Any(value => value == null || (value is string text && string.IsNullOrWhiteSpace(text)) ||
+                (value is double number && (double.IsNaN(number) || double.IsInfinity(number)))))
             {
-                throw new InvalidOperationException("随机数列表包含空值，写入已取消。");
+                throw new InvalidOperationException("随机数列表包含空值或非有限数，写入已取消。");
             }
         }
 

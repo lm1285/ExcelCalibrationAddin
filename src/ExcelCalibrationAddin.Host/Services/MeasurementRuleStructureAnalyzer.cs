@@ -79,7 +79,13 @@ namespace ExcelCalibrationAddin.Host.Services
                 }
 
                 MeasurementJudgementConstraintHelper.Overlay(rule, constraint);
-                if (!HasTemplateFormulaInfo(rule.ErrorFormula))
+                var currentFormula = ResolveErrorFormula(sheet, rule);
+                if (currentFormula.HasFormula)
+                {
+                    rule.ErrorFormula = currentFormula;
+                    ApplySupplementalFormulaInfo(sheet, rule, rule.ErrorFormula);
+                }
+                else if (!HasTemplateFormulaInfo(rule.ErrorFormula))
                 {
                     rule.ErrorFormula = HasBaseFormulaInfo(rule.ErrorFormula)
                         ? rule.ErrorFormula
@@ -205,7 +211,7 @@ namespace ExcelCalibrationAddin.Host.Services
             // Explicitly captured standard/setpoint positions are authoritative.
             // Formula analysis must not reinterpret the setpoint column as the
             // legacy standard-value column merely because the formula references it.
-            if (rule.SetpointSource?.Range != null)
+            if (rule.SetpointSource?.Range != null || rule.ManualRangeFields?.Contains("Standard") == true)
             {
                 return;
             }

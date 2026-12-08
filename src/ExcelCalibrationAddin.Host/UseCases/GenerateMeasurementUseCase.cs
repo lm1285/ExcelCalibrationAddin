@@ -29,6 +29,11 @@ namespace ExcelCalibrationAddin.Host.UseCases
         IWorkbookWriteTransaction BeginTransaction(IReadOnlyList<RulePreview> previews);
     }
 
+    public interface INumericWorkbookWriter : IWorkbookWriter
+    {
+        void WriteNumbers(CellRange range, IReadOnlyList<CellAddress> writableCells, IReadOnlyList<double> values);
+    }
+
     public interface IWorkbookWriteTransaction : IDisposable
     {
         void Commit();
@@ -81,10 +86,10 @@ namespace ExcelCalibrationAddin.Host.UseCases
                 .ToList();
         }
 
-        public GenerationWriteResult Write(IEnumerable<MeasurementRule> rules)
+        public GenerationWriteResult Write(IEnumerable<MeasurementRule> rules, Action verifyBeforeCommit = null)
         {
             var previews = Preview(rules);
-            return WritePreviews(previews);
+            return WritePreviews(previews, verifyBeforeCommit);
         }
 
         public GenerationWriteResult WriteResolved(IEnumerable<MeasurementRule> rules)
@@ -99,31 +104,45 @@ namespace ExcelCalibrationAddin.Host.UseCases
             return WritePreviews(previews);
         }
 
-        private GenerationWriteResult WritePreviews(IReadOnlyList<RulePreview> previews)
+        private GenerationWriteResult WritePreviews(IReadOnlyList<RulePreview> previews, Action verifyBeforeCommit = null)
         {
+            GenerationAuditSession.Current?.RecordCandidates(previews);
             var skippedWarnings = new List<string>();
             var writablePreviews = (previews ?? Array.Empty<RulePreview>())
                 .Where(preview => preview != null && preview.DisplayValues != null && preview.DisplayValues.Count > 0)
                 .ToList();
             var transactionWriter = _writer as ITransactionalWorkbookWriter;
-            using (var transaction = transactionWriter?.BeginTransaction(writablePreviews))
+            try
             {
-                foreach (var preview in previews ?? Array.Empty<RulePreview>())
+                using (var transaction = transactionWriter?.BeginTransaction(writablePreviews))
                 {
-                    if (preview == null || preview.DisplayValues == null || preview.DisplayValues.Count == 0)
+                    foreach (var preview in previews ?? Array.Empty<RulePreview>())
                     {
-                        if (preview == null || preview.WarningMessages == null || preview.WarningMessages.Count == 0)
+                        if (preview == null || preview.DisplayValues == null || preview.DisplayValues.Count == 0)
                         {
-                            var ruleName = GenerationRuleValidator.ResolveRuleName(preview?.Rule);
-                            skippedWarnings.Add($"“{ruleName}”没有生成可写入的随机数，已跳过写入。请检查标准值是否为空。");
+                            if (preview == null || preview.WarningMessages == null || preview.WarningMessages.Count == 0)
+                            {
+                                var ruleName = GenerationRuleValidator.ResolveRuleName(preview?.Rule);
+                                skippedWarnings.Add($"“{ruleName}”没有生成可写入的随机数，已跳过写入。请检查标准值是否为空。");
+                            }
+                            continue;
                         }
-                        continue;
+
+                        if (_writer is INumericWorkbookWriter numericWriter)
+                            numericWriter.WriteNumbers(preview.TargetRange, preview.WritableCells, preview.RawValues);
+                        else
+                            _writer.Write(preview.TargetRange, preview.WritableCells, preview.DisplayValues);
                     }
 
-                    _writer.Write(preview.TargetRange, preview.WritableCells, preview.DisplayValues);
+                    GenerationAuditSession.Current?.SetStatus("CandidatesWritten");
+                    verifyBeforeCommit?.Invoke();
+                    transaction?.Commit();
                 }
-
-                transaction?.Commit();
+            }
+            catch (System.Exception error)
+            {
+                GenerationAuditSession.Current?.SetStatus("RolledBack", error.Message);
+                throw;
             }
 
             var result = GenerationWriteResult.FromPreviews(previews);
@@ -144,6 +163,8 @@ namespace ExcelCalibrationAddin.Host.UseCases
         public IReadOnlyList<double> RawValues { get; set; } = new List<double>();
         public IReadOnlyList<CellAddress> WritableCells { get; set; } = new List<CellAddress>();
         public IReadOnlyList<string> WarningMessages { get; set; } = new List<string>();
+        public string ConfigurationSnapshot { get; set; } = string.Empty;
+        public IReadOnlyDictionary<string, string> ConfigurationSources { get; set; } = new Dictionary<string, string>();
     }
 
     public sealed class GenerationWriteResult

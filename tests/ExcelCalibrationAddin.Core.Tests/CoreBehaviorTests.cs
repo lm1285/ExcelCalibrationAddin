@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Data.SQLite;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Net;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using ExcelCalibrationAddin.Contracts;
@@ -81,8 +80,6 @@ namespace ExcelCalibrationAddin.Core.Tests
 
             var configuration = new ConfigurationLoader().Load(configPath);
 
-            Assert.AreEqual("https://www.wzglpt.top", configuration.Backend.BaseUrl);
-            Assert.AreEqual("/api/excel-templates", configuration.Backend.TemplateApiPrefix);
             StringAssert.EndsWith(configuration.Cache.SqliteFile, Path.Combine("ExcelCalibrationAddin", "cache.db"));
         }
 
@@ -99,6 +96,42 @@ namespace ExcelCalibrationAddin.Core.Tests
             repository.Initialize();
 
             Assert.IsTrue(File.Exists(path), "SQLite should use the complete configured path.");
+        }
+
+        [TestMethod]
+        public void LegacyTemplateLibraryKeepsIdentityAndDisablesUnresolvedConflicts()
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ExcelCalibrationAddin.Tests", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "legacy.sqlite");
+            using (var connection = new SQLiteConnection(new SQLiteConnectionStringBuilder { DataSource = path }.ConnectionString))
+            {
+                connection.Open();
+                using (var command = connection.CreateCommand())
+                {
+                    command.CommandText = @"
+CREATE TABLE local_template_rules (
+    id TEXT PRIMARY KEY, template_name TEXT, exact_fingerprint TEXT,
+    fuzzy_fingerprint TEXT, rule_json TEXT, updated_at TEXT,
+    remote_template_id TEXT, remote_version INTEGER, local_sync_status INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO local_template_rules VALUES
+    ('a', 'saved', 'saved', '', '[]', '2026-01-01', 'saved-id', 7, 0),
+    ('b', 'pending', 'pending', '', '[]', '2026-01-01', 'pending-id', 3, 1),
+    ('c', 'conflict', 'conflict', '', '[]', '2026-01-01', 'conflict-id', 5, 2);";
+                    command.ExecuteNonQuery();
+                }
+            }
+
+            var repository = new LocalTemplateRuleCacheRepository(path);
+            repository.Initialize();
+            Assert.AreEqual(7, repository.FindByTemplateId("saved-id").Version);
+            Assert.AreEqual(TemplateLifecycleStatus.Enabled, repository.FindByTemplateId("pending-id").Status);
+            Assert.AreEqual(TemplateLifecycleStatus.Disabled, repository.FindByTemplateId("conflict-id").Status);
+
+            Assert.IsTrue(repository.UpdateTemplateStatus("conflict", TemplateLifecycleStatus.Enabled));
+            repository.Initialize();
+            Assert.AreEqual(TemplateLifecycleStatus.Enabled, repository.FindByTemplateId("conflict-id").Status);
         }
 
         [TestMethod]
@@ -2924,44 +2957,7 @@ namespace ExcelCalibrationAddin.Core.Tests
         }
 
         [TestMethod]
-        public void RemoteSyncConflictCanUseRemote()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-use-remote");
-            repository.SaveTemplate(
-                "TemplateA",
-                fingerprint,
-                new[] { Rule("local", 10) },
-                null,
-                localSyncStatus: TemplateSyncStatus.PendingUpload);
-
-            var applyResult = repository.UpsertRemoteTemplate(
-                "remote-template-a",
-                "TemplateA",
-                2,
-                DateTime.UtcNow,
-                null,
-                TemplateLifecycleStatus.Enabled,
-                fingerprint,
-                new[] { Rule("remote", 20) },
-                null);
-
-            Assert.AreEqual(TemplateRemoteApplyResult.Conflict, applyResult);
-            Assert.IsTrue(repository.FindByExactFingerprint(fingerprint.ExactFingerprint).HasRemoteConflict);
-
-            Assert.IsTrue(repository.ResolveTemplateConflict(
-                fingerprint.ExactFingerprint,
-                TemplateConflictResolutionAction.UseRemote));
-
-            var resolved = repository.FindByExactFingerprint(fingerprint.ExactFingerprint);
-            Assert.AreEqual(TemplateSyncStatus.Synced, resolved.LocalSyncStatus);
-            Assert.AreEqual("remote-template-a", resolved.RemoteTemplateId);
-            Assert.AreEqual(20, resolved.Rules[0].FixedStandardValue);
-            Assert.IsFalse(resolved.HasRemoteConflict);
-        }
-
-        [TestMethod]
-        public void UpdatingSameFingerprintTemplateUsesSelectedRemoteIdentity()
+        public void UpdatingSameFingerprintTemplateUsesSelectedLocalIdentity()
         {
             var repository = CreateRepository();
             var fingerprint = Fingerprint("fp-shared-edit");
@@ -2976,120 +2972,13 @@ namespace ExcelCalibrationAddin.Core.Tests
                 new[] { Rule("first updated", 30) },
                 null,
                 createNew: false,
-                targetRemoteTemplateId: first.RemoteTemplateId);
+                targetTemplateId: first.TemplateId);
 
             var templates = repository.ListSavedTemplates();
             Assert.AreEqual(2, templates.Count);
-            Assert.AreEqual("First Updated", repository.FindByRemoteTemplateId(first.RemoteTemplateId).TemplateName);
-            Assert.AreEqual(30, repository.FindByRemoteTemplateId(first.RemoteTemplateId).Rules[0].FixedStandardValue);
-            Assert.AreEqual("Second", repository.FindByRemoteTemplateId(second.RemoteTemplateId).TemplateName);
-        }
-
-        [TestMethod]
-        public void RemoteSyncConflictCanKeepLocal()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-keep-local");
-            repository.SaveTemplate(
-                "TemplateB",
-                fingerprint,
-                new[] { Rule("local", 10) },
-                null,
-                localSyncStatus: TemplateSyncStatus.PendingUpload);
-
-            repository.UpsertRemoteTemplate(
-                "remote-template-b",
-                "TemplateB",
-                2,
-                DateTime.UtcNow,
-                null,
-                TemplateLifecycleStatus.Enabled,
-                fingerprint,
-                new[] { Rule("remote", 20) },
-                null);
-
-            Assert.IsTrue(repository.ResolveTemplateConflict(
-                fingerprint.ExactFingerprint,
-                TemplateConflictResolutionAction.KeepLocal));
-
-            var resolved = repository.FindByExactFingerprint(fingerprint.ExactFingerprint);
-            Assert.AreEqual(TemplateSyncStatus.PendingUpload, resolved.LocalSyncStatus);
-            Assert.AreEqual(10, resolved.Rules[0].FixedStandardValue);
-            Assert.IsFalse(resolved.HasRemoteConflict);
-        }
-
-        [TestMethod]
-        public void RemoteSyncConflictCanSaveAs()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-save-as");
-            repository.SaveTemplate(
-                "TemplateC",
-                fingerprint,
-                new[] { Rule("local", 10) },
-                null,
-                localSyncStatus: TemplateSyncStatus.PendingUpload);
-
-            repository.UpsertRemoteTemplate(
-                "remote-template-c",
-                "TemplateC",
-                2,
-                DateTime.UtcNow,
-                null,
-                TemplateLifecycleStatus.Enabled,
-                fingerprint,
-                new[] { Rule("remote", 20) },
-                null);
-
-            Assert.IsTrue(repository.ResolveTemplateConflict(
-                fingerprint.ExactFingerprint,
-                TemplateConflictResolutionAction.SaveAs,
-                "TemplateC Local"));
-
-            var templates = repository.ListSavedTemplates();
-            Assert.IsTrue(templates.Any(item => item.TemplateName == "TemplateC" && item.LocalSyncStatus == TemplateSyncStatus.Synced));
-            Assert.IsTrue(templates.Any(item => item.TemplateName == "TemplateC Local" && item.LocalSyncStatus == TemplateSyncStatus.PendingUpload));
-        }
-
-        [TestMethod]
-        public void TemplateSaveWritesRemoteReturnedTemplateToLocalCache()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-remote-save");
-            var remoteRule = Rule("remote accepted", 99);
-            var response = JsonConvert.SerializeObject(new
-            {
-                ok = true,
-                data = new
-                {
-                    template_id = "remote-save-1",
-                    template_name = "Remote Accepted",
-                    version = 7,
-                    updated_at = DateTime.UtcNow.ToString("o"),
-                    status = "enabled",
-                    fingerprint,
-                    rules = new[] { remoteRule }
-                }
-            });
-            var client = new TemplateSyncClient(
-                new HttpClient(new StaticJsonHandler(response)),
-                "http://localhost:3002/api/templates");
-            var service = new TemplateSaveService(client, repository);
-
-            var result = service.Save(
-                "Local Draft",
-                fingerprint,
-                new[] { Rule("local draft", 10) },
-                null,
-                createNew: false);
-
-            var cached = repository.FindByExactFingerprint(fingerprint.ExactFingerprint);
-            Assert.IsTrue(result.SavedToRemote);
-            Assert.AreEqual(TemplateSyncStatus.Synced, cached.LocalSyncStatus);
-            Assert.AreEqual("remote-save-1", cached.RemoteTemplateId);
-            Assert.AreEqual("Remote Accepted", cached.TemplateName);
-            Assert.AreEqual(7, cached.RemoteVersion);
-            Assert.AreEqual(99, cached.Rules[0].FixedStandardValue);
+            Assert.AreEqual("First Updated", repository.FindByTemplateId(first.TemplateId).TemplateName);
+            Assert.AreEqual(30, repository.FindByTemplateId(first.TemplateId).Rules[0].FixedStandardValue);
+            Assert.AreEqual("Second", repository.FindByTemplateId(second.TemplateId).TemplateName);
         }
 
         [TestMethod]
@@ -3122,11 +3011,7 @@ namespace ExcelCalibrationAddin.Core.Tests
                     }
                 }
             };
-            var service = new TemplateSaveService(
-                new TemplateSyncClient(
-                    new HttpClient(new StaticJsonHandler("{}")),
-                    "http://localhost/api/templates"),
-                repository);
+            var service = new TemplateSaveService(repository);
 
             var result = service.Save(
                 "Static Template",
@@ -3158,11 +3043,7 @@ namespace ExcelCalibrationAddin.Core.Tests
                 new ManualStandardValue { PointIndex = 2, Value = 120 }
             };
 
-            var service = new TemplateSaveService(
-                new TemplateSyncClient(
-                    new HttpClient(new StaticJsonHandler("{}")),
-                    "http://localhost/api/excel-templates"),
-                repository);
+            var service = new TemplateSaveService(repository);
             service.Save("Manual Standard", fingerprint, new[] { rule }, null, true);
 
             var cachedRule = repository.FindByExactFingerprint(fingerprint.ExactFingerprint).Rules.Single();
@@ -3184,44 +3065,6 @@ namespace ExcelCalibrationAddin.Core.Tests
                 .Apply(snapshot, new[] { cachedRule })
                 .Single();
             Assert.AreEqual(100d, resolved.FixedStandardValue.Value, 1e-12);
-        }
-
-        [TestMethod]
-        public void TemplateSaveDoesNotLetRemoteResponseDropManualStandardValues()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-manual-standard-remote");
-            var submitted = Rule("manual remote", 100);
-            submitted.StandardValueSource = new ParameterSource { Name = "standard", Range = RangeAt(5, 1) };
-            submitted.ManualStandardValues = new List<ManualStandardValue>
-            {
-                new ManualStandardValue { PointIndex = 1, Value = 100 }
-            };
-            var remoteRule = Rule("manual remote", 25);
-            remoteRule.StandardValueSource = new ParameterSource { Name = "standard", Range = RangeAt(5, 1) };
-            var response = JsonConvert.SerializeObject(new
-            {
-                ok = true,
-                data = new
-                {
-                    template_id = "manual-remote-1",
-                    template_name = "Manual Remote",
-                    version = 1,
-                    fingerprint,
-                    rules = new[] { remoteRule }
-                }
-            });
-            var service = new TemplateSaveService(
-                new TemplateSyncClient(
-                    new HttpClient(new StaticJsonHandler(response)),
-                    "http://localhost/api/excel-templates"),
-                repository);
-
-            service.Save("Manual Remote", fingerprint, new[] { submitted }, null, true);
-
-            var cachedRule = repository.FindByExactFingerprint(fingerprint.ExactFingerprint).Rules.Single();
-            Assert.AreEqual(1, cachedRule.ManualStandardValues.Count);
-            Assert.AreEqual(100d, cachedRule.FixedStandardValue.Value, 1e-12);
         }
 
         [TestMethod]
@@ -3263,43 +3106,6 @@ namespace ExcelCalibrationAddin.Core.Tests
         }
 
         [TestMethod]
-        public void TemplateSaveKeepsSubmittedFingerprintWhenRemoteResponseUsesAnotherFingerprint()
-        {
-            var repository = CreateRepository();
-            var workbookFingerprint = Fingerprint("fp-after-calibration-item-delete");
-            var remoteFingerprint = Fingerprint("remote-normalized-fingerprint");
-            var response = JsonConvert.SerializeObject(new
-            {
-                data = new
-                {
-                    template_id = "remote-after-delete",
-                    template_name = "Deleted calibration item",
-                    version = 3,
-                    fingerprint = remoteFingerprint,
-                    rules = new[] { Rule("remaining calibration item", 10) }
-                }
-            });
-            var service = new TemplateSaveService(
-                new TemplateSyncClient(
-                    new HttpClient(new StaticJsonHandler(response)),
-                    "http://localhost/api/templates"),
-                repository);
-
-            service.Save(
-                "Deleted calibration item",
-                workbookFingerprint,
-                new[] { Rule("remaining calibration item", 10) },
-                null,
-                createNew: false);
-
-            var matched = repository.FindByExactFingerprint(workbookFingerprint.ExactFingerprint);
-            Assert.IsNotNull(matched);
-            Assert.AreEqual("remote-after-delete", matched.RemoteTemplateId);
-            Assert.AreEqual(1, matched.Rules.Count);
-            Assert.IsNull(repository.FindByExactFingerprint(remoteFingerprint.ExactFingerprint));
-        }
-
-        [TestMethod]
         public void TemplateDirectoryMetadataIsPersistedWithTemplateVariant()
         {
             var repository = CreateRepository();
@@ -3323,53 +3129,6 @@ namespace ExcelCalibrationAddin.Core.Tests
             Assert.AreEqual(metadata.TemplateName, saved.DirectoryMetadata.TemplateName);
             Assert.AreEqual(metadata.VariantName, saved.DirectoryMetadata.VariantName);
             Assert.AreEqual(metadata.TemplateCode, saved.DirectoryMetadata.TemplateCode);
-        }
-
-        [TestMethod]
-        public void TemplateSaveRejectsIncompleteRemoteResponseAndQueuesUpload()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-incomplete-response");
-            var client = new TemplateSyncClient(
-                new HttpClient(new StaticJsonHandler("{\"ok\":true}")),
-                "http://localhost:3002/api/templates");
-            var service = new TemplateSaveService(client, repository);
-
-            var incompleteRule = Rule("rule", 10);
-            incompleteRule.MpeSource = new ParameterSource { Name = "requirement", Range = RangeAt(5, 5) };
-            var result = service.Save("Incomplete", fingerprint, new[] { incompleteRule }, null, false);
-
-            Assert.IsFalse(result.SavedToRemote);
-            Assert.AreEqual(TemplateSyncStatus.PendingUpload, result.LocalSyncStatus);
-            Assert.AreEqual(TemplateSyncStatus.PendingUpload, repository.FindByExactFingerprint(fingerprint.ExactFingerprint).LocalSyncStatus);
-        }
-
-        [TestMethod]
-        public void TemplateSaveSendsOverwriteIdentityToRemote()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-overwrite-contract");
-            repository.SaveTemplate("Existing", fingerprint, new[] { Rule("existing", 10) }, null);
-            var response = JsonConvert.SerializeObject(new
-            {
-                data = new
-                {
-                    template_id = fingerprint.ExactFingerprint,
-                    template_name = "Existing",
-                    version = 2,
-                    fingerprint,
-                    rules = new[] { Rule("accepted", 10) }
-                }
-            });
-            var handler = new StaticJsonHandler(response);
-            var service = new TemplateSaveService(
-                new TemplateSyncClient(new HttpClient(handler), "http://localhost/api/templates"),
-                repository);
-
-            service.Save("Existing", fingerprint, new[] { Rule("updated", 10) }, null, false);
-
-            StringAssert.Contains(handler.LastRequestBody, "\"templateId\":\"fp-overwrite-contract\"");
-            StringAssert.Contains(handler.LastRequestBody, "\"createNew\":false");
         }
 
         [TestMethod]
@@ -3413,119 +3172,6 @@ namespace ExcelCalibrationAddin.Core.Tests
             Assert.AreEqual(2, mappings.Count);
             Assert.IsTrue(mappings.All(item => item.IsComplete));
             Assert.IsTrue(mappings.All(item => item.TechnicalRequirementRange.StartRow == 5 && item.TechnicalRequirementRange.EndRow == 6));
-        }
-
-        [TestMethod]
-        public void PendingUploadWritesRemoteReturnedTemplateToLocalCache()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-pending-remote-save");
-            repository.SaveTemplate(
-                "Pending Draft",
-                fingerprint,
-                new[] { Rule("pending local", 10) },
-                null,
-                localSyncStatus: TemplateSyncStatus.PendingUpload);
-            var remoteRule = Rule("pending remote accepted", 88);
-            var response = JsonConvert.SerializeObject(new
-            {
-                ok = true,
-                data = new
-                {
-                    template_id = "remote-pending-1",
-                    template_name = "Pending Remote Accepted",
-                    version = 3,
-                    updated_at = DateTime.UtcNow.ToString("o"),
-                    status = "enabled",
-                    fingerprint,
-                    rules = new[] { remoteRule }
-                }
-            });
-            var client = new TemplateSyncClient(
-                new HttpClient(new StaticJsonHandler(response)),
-                "http://localhost:3002/api/templates");
-            var service = new TemplatePendingUploadService(client, repository);
-
-            var uploaded = service.UploadPendingTemplates();
-
-            var cached = repository.FindByExactFingerprint(fingerprint.ExactFingerprint);
-            Assert.AreEqual(1, uploaded);
-            Assert.AreEqual(TemplateSyncStatus.Synced, cached.LocalSyncStatus);
-            Assert.AreEqual("remote-pending-1", cached.RemoteTemplateId);
-            Assert.AreEqual("Pending Remote Accepted", cached.TemplateName);
-            Assert.AreEqual(88, cached.Rules[0].FixedStandardValue);
-        }
-
-        [TestMethod]
-        public void FullSyncPendingUploadWritesRemoteReturnedTemplateToLocalCache()
-        {
-            var repository = CreateRepository();
-            var fingerprint = Fingerprint("fp-full-sync-pending");
-            repository.SaveTemplate(
-                "Full Sync Pending",
-                fingerprint,
-                new[] { Rule("full sync local", 10) },
-                null,
-                localSyncStatus: TemplateSyncStatus.PendingUpload);
-            var remoteRule = Rule("full sync accepted", 77);
-            var saveResponse = JsonConvert.SerializeObject(new
-            {
-                ok = true,
-                data = new
-                {
-                    template_id = "remote-full-sync-1",
-                    template_name = "Full Sync Remote Accepted",
-                    version = 4,
-                    updated_at = DateTime.UtcNow.ToString("o"),
-                    status = "enabled",
-                    fingerprint,
-                    rules = new[] { remoteRule }
-                }
-            });
-            var listResponse = JsonConvert.SerializeObject(new { data = new object[0] });
-            var client = new TemplateSyncClient(
-                new HttpClient(new SequenceJsonHandler(saveResponse, listResponse)),
-                "http://localhost:3002/api/templates");
-            var useCase = new SyncTemplateUseCase(client, repository);
-
-            var result = useCase.SyncAsync().GetAwaiter().GetResult();
-
-            var cached = repository.FindByExactFingerprint(fingerprint.ExactFingerprint);
-            Assert.IsTrue(result.Succeeded);
-            Assert.AreEqual(1, result.PendingUploadsSucceeded);
-            Assert.AreEqual(TemplateSyncStatus.Synced, cached.LocalSyncStatus);
-            Assert.AreEqual("remote-full-sync-1", cached.RemoteTemplateId);
-            Assert.AreEqual("Full Sync Remote Accepted", cached.TemplateName);
-            Assert.AreEqual(77, cached.Rules[0].FixedStandardValue);
-        }
-
-        [TestMethod]
-        public void FullSyncWithInvalidRemoteTemplateDoesNotAdvanceSuccessfulSyncTime()
-        {
-            var repository = CreateRepository();
-            var invalidTemplate = JsonConvert.SerializeObject(new
-            {
-                data = new[]
-                {
-                    new
-                    {
-                        template_id = "remote-invalid-1",
-                        template_name = "Invalid template",
-                        fingerprint_hash = "not-json",
-                        rules_json = "[]"
-                    }
-                }
-            });
-            var client = new TemplateSyncClient(
-                new HttpClient(new StaticJsonHandler(invalidTemplate)),
-                "http://localhost:3002/api/templates");
-            var useCase = new SyncTemplateUseCase(client, repository);
-
-            var result = useCase.SyncAsync().GetAwaiter().GetResult();
-
-            Assert.IsFalse(result.Succeeded);
-            Assert.AreEqual(1, result.FailedCount);
-            Assert.IsNull(useCase.GetLastSuccessfulSyncUtc());
         }
 
         [TestMethod]
@@ -3811,6 +3457,7 @@ namespace ExcelCalibrationAddin.Core.Tests
                                 Row = 9,
                                 Column = 22,
                                 Text = "±2µmol/mol",
+                                RawValueText = "±2µmol/mol",
                                 Formula = "=IF($Z$6<=10,\"±2µmol/mol\",\"±10%\")"
                             }
                         }
@@ -3865,6 +3512,7 @@ namespace ExcelCalibrationAddin.Core.Tests
                                 Row = 9,
                                 Column = 22,
                                 Text = "±10%",
+                                RawValueText = "±10%",
                                 Formula = "=IF($Z$6<=10,\"±2µmol/mol\",\"±10%\")"
                             }
                         }
@@ -4925,66 +4573,5 @@ namespace ExcelCalibrationAddin.Core.Tests
             }
         }
 
-        [TestMethod]
-        public async Task TemplateSyncClientAddsBearerAuthorizationWhenConfigured()
-        {
-            var handler = new StaticJsonHandler("{\"success\":true,\"found\":false}");
-            var client = new TemplateSyncClient(
-                new HttpClient(handler),
-                "https://www.wzglpt.top/api/excel-templates",
-                "cloud-token");
-
-            await client.MatchAsync(Fingerprint("auth-header"));
-
-            Assert.AreEqual("Bearer cloud-token", handler.LastAuthorization);
-        }
-
-        private sealed class StaticJsonHandler : HttpMessageHandler
-        {
-            private readonly string _response;
-
-            public StaticJsonHandler(string response)
-            {
-                _response = response;
-            }
-
-            public string LastRequestBody { get; private set; } = string.Empty;
-            public string LastAuthorization { get; private set; } = string.Empty;
-
-            protected override Task<HttpResponseMessage> SendAsync(
-                HttpRequestMessage request,
-                CancellationToken cancellationToken)
-            {
-                LastRequestBody = request.Content == null
-                    ? string.Empty
-                    : request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                LastAuthorization = request.Headers.Authorization?.ToString() ?? string.Empty;
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(_response)
-                });
-            }
-        }
-
-        private sealed class SequenceJsonHandler : HttpMessageHandler
-        {
-            private readonly Queue<string> _responses;
-
-            public SequenceJsonHandler(params string[] responses)
-            {
-                _responses = new Queue<string>(responses ?? Array.Empty<string>());
-            }
-
-            protected override Task<HttpResponseMessage> SendAsync(
-                HttpRequestMessage request,
-                CancellationToken cancellationToken)
-            {
-                var response = _responses.Count > 0 ? _responses.Dequeue() : "{}";
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(response)
-                });
-            }
-        }
     }
 }

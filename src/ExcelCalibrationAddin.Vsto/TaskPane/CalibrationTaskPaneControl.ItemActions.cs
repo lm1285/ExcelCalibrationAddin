@@ -128,16 +128,19 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 			_saveTemplateButton.Enabled = false;
 			UseWaitCursor = true;
 			IReadOnlyList<MeasurementRule> savableRules = GetSavableRules();
-			TemplateSaveResult saveResult = await Globals.ThisAddIn.SaveCurrentTemplateAsync(
+			TemplateSaveResult saveResult = Globals.ThisAddIn.SaveCurrentTemplate(
 				text,
 				TaskPaneModelCloner.CloneFingerprint(_currentFingerprint),
 				savableRules,
 				CloneGenerationConfiguration(_appliedGenerationConfiguration),
 				createNew,
 				directory.Metadata);
+			if (!saveResult.SavedToLocal) throw new InvalidOperationException(saveResult.Message);
 			_usesTemplateGenerationConfiguration = true;
-			_canGenerate = true;
 			_hasUnsavedChanges = false;
+			_hasUnsavedRangeChanges = false;
+			var refreshedState = await Globals.ThisAddIn.RefreshCurrentWorkbookMatchAsync();
+			_canGenerate = refreshedState?.CanGenerate == true;
 			MessageBox.Show(saveResult.Message, "保存模板");
 		}
 		catch (Exception ex)
@@ -180,19 +183,22 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 				CloneGenerationConfiguration(_appliedGenerationConfiguration),
 				!_isEditingSavedTemplate || saveAs,
 				directory.Metadata,
-				prepareFromWorkbook: !_isEditingSavedTemplate,
-				targetRemoteTemplateId: _isEditingSavedTemplate && !saveAs ? _editingRemoteTemplateId : null);
+				prepareFromWorkbook: !_isEditingSavedTemplate || _hasUnsavedRangeChanges,
+				expectedWorkbookFingerprint: _isEditingSavedTemplate && _hasUnsavedRangeChanges ? _editingTemplateFingerprint : null,
+				targetTemplateId: _isEditingSavedTemplate && !saveAs ? _editingTemplateId : null);
+			if (!result.SavedToLocal) throw new InvalidOperationException(result.Message);
 			_hasUnsavedChanges = false;
+			_hasUnsavedRangeChanges = false;
 			if (_isEditingSavedTemplate && saveAs)
 			{
 				var savedCopy = (Globals.ThisAddIn.GetSavedTemplates() ?? new List<SavedTemplateInfo>())
 					.FirstOrDefault(item =>
 						string.Equals(item.ExactFingerprint, saveFingerprint.ExactFingerprint, StringComparison.Ordinal) &&
 						string.Equals(item.TemplateName, directory.StorageTemplateName, StringComparison.OrdinalIgnoreCase));
-				_editingRemoteTemplateId = savedCopy?.RemoteTemplateId ?? string.Empty;
+				_editingTemplateId = savedCopy?.TemplateId ?? string.Empty;
 				_editingTemplateName = savedCopy?.TemplateName ?? directory.StorageTemplateName;
 				_editingDirectoryMetadata = savedCopy?.DirectoryMetadata ?? directory.Metadata;
-				lblRemoteValue.Text = "正在编辑：" + directory.StorageTemplateName;
+				lblTemplateStatusValue.Text = "正在编辑：" + directory.StorageTemplateName;
 			}
 			MessageBox.Show(result.Message, saveAs ? "另存模板" : "更新模板");
 			return true;
@@ -270,8 +276,13 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		CellRange standardRange = _currentMappings[rowIndex].StandardValueRange;
 		if (standardRange == null)
 		{
-			return "尚未设置标准值区域，无法判断行对齐。";
+			return MeasurementRuleSemantics.IsDirectLimit(GetRule(rowIndex))
+				? "直接限值项目无需标准值；保存时检查字段角色及公式依赖。"
+				: "尚未绑定标准值；请按项目类型确认所需字段。";
 		}
+		if (standardRange.StartRow == standardRange.EndRow && standardRange.EndColumn > standardRange.StartColumn &&
+			(range.EndRow > range.StartRow || range.StartRow != standardRange.StartRow))
+			return "横向标准点按列关联纵向测量组；保存时校验每点公式引用和独立字段映射。";
 
 		int standardRows = standardRange.EndRow - standardRange.StartRow + 1;
 		int currentRows = range.EndRow - range.StartRow + 1;
@@ -386,7 +397,7 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		AddManualStandardValueInputs(editor, rowIndex, editor.Width);
 
 		int standardPanelHeight = CalculateStandardValuePanelHeight(GetRule(rowIndex));
-		int fieldTop = 50 + standardPanelHeight;
+		int fieldTop = 70 + standardPanelHeight;
 		int statusTop = fieldTop + layout.FieldGrid.Height + 6;
 		layout.StandardValuePanel.Height = standardPanelHeight;
 		editor.Height = standardPanelHeight - 30;

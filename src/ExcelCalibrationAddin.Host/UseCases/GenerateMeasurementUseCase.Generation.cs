@@ -23,6 +23,10 @@ namespace ExcelCalibrationAddin.Host.UseCases
             var writableResolution = WritableCellResolver.Resolve(snapshot, rule.TargetRange);
             var writableCells = writableResolution.Cells;
             rule.WritableCells = CloneCellAddresses(writableCells);
+            if (MeasurementRuleSemantics.IsCalibrationCurve(rule))
+                return GenerateCalibrationCurvePreview(rule, snapshot, session, writableCells, writableResolution.FailureReason);
+            if (MeasurementRuleSemantics.IsDirectLimit(rule))
+                return GenerateDirectLimitPreview(rule, writableCells, session);
             if (GenerationRuleValidator.IsAlarmRule(rule))
             {
                 GenerationRuleValidator.ValidateAlarmRule(rule, writableCells.Count, writableResolution.FailureReason);
@@ -32,7 +36,7 @@ namespace ExcelCalibrationAddin.Host.UseCases
             if (GenerationRuleValidator.IsUpperLimitRule(rule))
             {
                 GenerationRuleValidator.ValidateUpperLimitRule(rule, writableCells.Count, writableResolution.FailureReason);
-                return GenerateUpperLimitPreview(rule, writableCells);
+                return GenerateUpperLimitPreview(rule, writableCells, session);
             }
 
             if (GenerationRuleValidator.IsRepeatabilityGenerationRule(rule))
@@ -109,7 +113,8 @@ namespace ExcelCalibrationAddin.Host.UseCases
                 ErrorType = GenerationRuleValidator.ResolveGenerationErrorType(rule),
                 DistributionMode = ResolveDistributionMode(_generationConfiguration),
                 ValueCount = valueCount,
-                DecimalPlaces = decimalPlacesByValue?.FirstOrDefault() ?? 1,
+                DecimalPlaces = decimalPlacesByValue?.FirstOrDefault() ?? rule.FormatRule?.DecimalPlaces
+                    ?? throw new InvalidOperationException("缺少明确的生成精度。"),
                 DecimalPlacesByValue = decimalPlacesByValue?.ToList() ?? new List<int>(),
                 ForcePositiveDirection = rule.PositiveDirectionOnly || forcedDirection > 0,
                 ForceNegativeDirection = rule.NegativeDirectionOnly || forcedDirection < 0,
@@ -207,6 +212,8 @@ namespace ExcelCalibrationAddin.Host.UseCases
 
         private static double CalculateFormulaError(MeasurementRule rule, double standardValue, IReadOnlyList<double> rawValues)
         {
+            if (Regex.IsMatch(rule?.ErrorFormula?.Formula ?? "", @"\bSTDEV(?:\.S|P)?\s*\(", RegexOptions.IgnoreCase))
+                return CalculateRepeatabilityMetric(rule, standardValue, rawValues);
             if (IsMeasurementRangeSpreadFormula(rule?.ErrorFormula?.Formula) &&
                 rawValues != null && rawValues.Count > 0)
             {
@@ -336,12 +343,12 @@ namespace ExcelCalibrationAddin.Host.UseCases
             switch (requirementOperator)
             {
                 case TechnicalRequirementOperator.LessThan:
-                    return magnitude < limit || (magnitude > limit && magnitude - limit <= tolerance);
+                    return magnitude < limit;
                 case TechnicalRequirementOperator.LessThanOrEqual:
                 case TechnicalRequirementOperator.PlusMinus:
                     return magnitude <= limit + tolerance;
                 case TechnicalRequirementOperator.GreaterThan:
-                    return magnitude > limit || (magnitude < limit && limit - magnitude <= tolerance);
+                    return magnitude > limit;
                 case TechnicalRequirementOperator.GreaterThanOrEqual:
                     return magnitude >= limit - tolerance;
                 default:

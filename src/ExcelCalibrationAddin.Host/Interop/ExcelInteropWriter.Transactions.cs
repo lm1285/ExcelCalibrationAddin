@@ -112,7 +112,11 @@ namespace ExcelCalibrationAddin.Host.Interop
                     {
                         cell.Value2 = state.Value;
                     }
-                    if (!string.IsNullOrWhiteSpace(state.NumberFormat)) cell.NumberFormat = state.NumberFormat;
+                    if (!string.IsNullOrWhiteSpace(state.NumberFormat) &&
+                        !string.Equals(Convert.ToString(TryGet(cell, "NumberFormat")), state.NumberFormat, StringComparison.Ordinal))
+                    {
+                        cell.NumberFormat = state.NumberFormat;
+                    }
                 }
             }
 

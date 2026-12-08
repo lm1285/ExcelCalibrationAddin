@@ -184,7 +184,7 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 	private bool _layoutInProgress;
 	private int _lastMappingCardsWidth = -1;
 	private string _editingTemplateFingerprint = string.Empty;
-	private string _editingRemoteTemplateId = string.Empty;
+	private string _editingTemplateId = string.Empty;
 	private string _editingTemplateName = string.Empty;
 	private TemplateDirectoryMetadata _editingDirectoryMetadata;
 
@@ -295,10 +295,12 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		_isBinding = true;
 		_isEditingSavedTemplate = false;
 		_editingTemplateFingerprint = string.Empty;
-		_editingRemoteTemplateId = string.Empty;
+		_editingTemplateId = string.Empty;
 		_editingTemplateName = string.Empty;
 		_editingDirectoryMetadata = null;
 		_hasUnsavedChanges = false;
+		_hasUnsavedRangeChanges = false;
+		_boundWorkbookName = state.WorkbookName;
 		_manualStandardRows.Clear();
 		_autoStandardValues.Clear();
 		_selectedCalibrationRows.Clear();
@@ -324,7 +326,7 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		_featuresBlocked = _stateFeaturesBlocked || _readOnlyMode;
 		_canGenerate = state.CanGenerate;
 		_preferredCreateNewTemplate = null;
-		lblRemoteValue.Text = BuildOverallStatusText(state);
+		lblTemplateStatusValue.Text = BuildOverallStatusText(state);
 		_statusSummary.Text = _currentMappings.Count > 0
 			? "已识别 " + _currentMappings.Count + " 个校准项"
 			: "尚未识别到校准项";
@@ -340,12 +342,12 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		Bind(state);
 		_isEditingSavedTemplate = true;
 		_editingTemplateFingerprint = template.ExactFingerprint ?? string.Empty;
-		_editingRemoteTemplateId = template.RemoteTemplateId ?? string.Empty;
+		_editingTemplateId = template.TemplateId ?? string.Empty;
 		_editingTemplateName = template.TemplateName ?? string.Empty;
 		_editingDirectoryMetadata = template.DirectoryMetadata;
 		_preferredCreateNewTemplate = false;
 		_hasUnsavedChanges = false;
-		lblRemoteValue.Text = "正在编辑：" + (string.IsNullOrWhiteSpace(template.TemplateName) ? "未命名模板" : template.TemplateName);
+		lblTemplateStatusValue.Text = "正在编辑：" + (string.IsNullOrWhiteSpace(template.TemplateName) ? "未命名模板" : template.TemplateName);
 		_statusSummary.Text = "已加载 " + _currentRules.Count + " 条已保存规则";
 		UpdateTemplateLibraryButtons();
 	}
@@ -353,20 +355,36 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 	public bool IsEditingSavedTemplate => _isEditingSavedTemplate;
 	public bool HasUnsavedChanges => _hasUnsavedChanges;
 
+	private bool _hasUnsavedRangeChanges;
+	private string _boundWorkbookName;
+
+	internal bool HasUnsavedRangesForWorkbook(string workbookName) =>
+		_hasUnsavedRangeChanges && !_isEditingSavedTemplate && !string.IsNullOrEmpty(_boundWorkbookName) &&
+		string.Equals(_boundWorkbookName, workbookName, StringComparison.OrdinalIgnoreCase);
+
 	public bool ConfirmCloseIfDirty()
 	{
 		if (!_hasUnsavedChanges) return true;
 		var result = MessageBox.Show("当前模板有更改未保存，是否保存？", "模板编辑", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
 		if (result == DialogResult.Cancel) return false;
-		if (result == DialogResult.No) { _hasUnsavedChanges = false; return true; }
+		if (result == DialogResult.No)
+		{
+			_hasUnsavedChanges = false;
+			_hasUnsavedRangeChanges = false;
+			return true;
+		}
 		return SaveEditedTemplate(false);
 	}
 
 	public IReadOnlyList<MeasurementRule> GetCurrentRules()
 	{
-		return (_featuresBlocked || !_canGenerate)
+		// Keep disabled and currently invalid items in the in-memory draft. The
+		// text-description toggle is intentionally usable before the draft is
+		// fully generatable; dropping those rules here loses the user's choice
+		// during the next forced template match.
+		return _featuresBlocked
 			? new List<MeasurementRule>()
-			: TaskPaneModelCloner.CloneRules(_currentRules).Where(rule => rule.IsEnabled).ToList();
+			: TaskPaneModelCloner.CloneRules(_currentRules);
 	}
 
 	public void SetReadOnlyMode(bool readOnly)
@@ -408,7 +426,7 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 	{
 		return _featuresBlocked
 			? new List<MeasurementRule>()
-			: TaskPaneModelCloner.CloneRules(_currentRules).Where(rule => rule.IsEnabled).ToList();
+			: TaskPaneModelCloner.CloneRules(_currentRules);
 	}
 
 	public ExcelCalibrationAddin.Core.Models.GenerationConfiguration GetAppliedGenerationConfiguration()

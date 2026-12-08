@@ -90,18 +90,27 @@ namespace ExcelCalibrationAddin.Core.Services
             int decimalPlaces,
             GenerationConfiguration configuration)
         {
+            return GenerateResponseTimeValues(requirement, requirementOperator,
+                Enumerable.Repeat(decimalPlaces, valueCount).ToList());
+        }
+
+        public List<double> GenerateResponseTimeValues(
+            double requirement,
+            TechnicalRequirementOperator requirementOperator,
+            IReadOnlyList<int> decimalPlaces)
+        {
             var threshold = Math.Abs(requirement);
             var isLowerBound = requirementOperator == TechnicalRequirementOperator.GreaterThan ||
                 requirementOperator == TechnicalRequirementOperator.GreaterThanOrEqual;
             var minimum = threshold * (isLowerBound ? 1.2d : 0.25d);
             var maximum = threshold * (isLowerBound ? 1.4d : 0.35d);
-            var values = new List<double>(valueCount);
+            var values = new List<double>(decimalPlaces.Count);
 
-            for (var index = 0; index < valueCount; index++)
+            foreach (var places in decimalPlaces)
             {
                 values.Add(RoundToResolution(
                     NextMagnitude(DistributionMode.TruncatedNormal, minimum, maximum),
-                    decimalPlaces));
+                    places));
             }
 
             return values;

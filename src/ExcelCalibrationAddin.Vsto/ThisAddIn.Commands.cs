@@ -3,11 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Web.Script.Serialization;
 using ExcelCalibrationAddin.Contracts;
 using ExcelCalibrationAddin.Core.Models;
 using ExcelCalibrationAddin.Core.Services;
@@ -22,64 +19,6 @@ namespace ExcelCalibrationAddin.Vsto
 {
     public partial class ThisAddIn
     {
-        internal async Task<bool> LoginToCloudAsync()
-        {
-            var configuration = new ConfigurationLoader().Load(_configPath);
-            using (var dialog = new CloudLoginDialog())
-            {
-                if (dialog.ShowDialog(GetExcelMainWindow()) != DialogResult.OK)
-                {
-                    return false;
-                }
-
-                var endpoint = configuration.Backend.BaseUrl.TrimEnd('/') + "/api/auth/login";
-                using (var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) })
-                using (var content = new StringContent(
-                    new JavaScriptSerializer().Serialize(new { username = dialog.Username, password = dialog.Password }),
-                    Encoding.UTF8,
-                    "application/json"))
-                using (var response = await client.PostAsync(endpoint, content).ConfigureAwait(true))
-                {
-                    var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
-                    var payload = new JavaScriptSerializer().DeserializeObject(string.IsNullOrWhiteSpace(body) ? "{}" : body)
-                        as Dictionary<string, object> ?? new Dictionary<string, object>();
-                    var token = payload.ContainsKey("token") ? Convert.ToString(payload["token"]) : string.Empty;
-                    if (!response.IsSuccessStatusCode || string.IsNullOrWhiteSpace(token))
-                    {
-                        throw new InvalidOperationException(payload.ContainsKey("error") ? Convert.ToString(payload["error"]) : "云端登录失败。");
-                    }
-
-                    new CloudSessionStore().SaveToken(token);
-                    _facade?.Dispose();
-                    _facade = null;
-                    Application.StatusBar = "校准助手：已登录 wzglpt.top";
-                    _ = RefreshServiceConnectionStatusAsync();
-                    try
-                    {
-                        var syncResult = await RunTemplateSyncAsync().ConfigureAwait(true);
-                        Application.StatusBar = syncResult != null && syncResult.Succeeded
-                            ? "校准助手：云端登录成功，模板缓存已同步"
-                            : "校准助手：已登录，但模板同步失败；仍可使用本地缓存";
-                    }
-                    catch (Exception syncException)
-                    {
-                        Trace.WriteLine($"[VSTO] Template sync after login failed: {syncException}");
-                        Application.StatusBar = "校准助手：已登录，但模板同步失败；仍可使用本地缓存";
-                    }
-
-                    return true;
-                }
-            }
-        }
-
-        internal void LogoutFromCloud()
-        {
-            new CloudSessionStore().Clear();
-            _facade?.Dispose();
-            _facade = null;
-            Application.StatusBar = "校准助手：已退出云端登录";
-        }
-
         internal CellRange GetActiveSelectionRange()
         {
             try
@@ -126,7 +65,6 @@ namespace ExcelCalibrationAddin.Vsto
 
                 store.Save(dialog.Configuration);
                 _generationConfiguration = store.Normalize(dialog.Configuration);
-                _facade?.Dispose();
                 _facade = null;
             }
 
@@ -139,33 +77,16 @@ namespace ExcelCalibrationAddin.Vsto
             Trace.WriteLine("[VSTO] Random generation configuration saved.");
         }
 
-        internal async Task<TemplateSaveResult> SaveCurrentTemplateAsync(
-            string templateName,
-            TemplateFingerprint fingerprint,
-            IReadOnlyList<MeasurementRule> rules,
-            GenerationConfiguration generationConfiguration = null,
-            bool createNew = false,
-            TemplateDirectoryMetadata directoryMetadata = null)
+        internal async Task<TaskPaneState> RefreshCurrentWorkbookMatchAsync()
         {
-            EnsureFacade();
             var workbook = this.Application?.ActiveWorkbook as Excel.Workbook;
-            var workbookKey = ResolveWorkbookKey(workbook);
-            var workbookName = SafeWorkbookName(workbook);
-            var preparedRules = _facade.PrepareRulesForTemplateSave(workbook, rules);
-            var result = await _facade.SaveTemplateAsync(
-                templateName,
-                fingerprint,
-                preparedRules,
-                generationConfiguration,
-                createNew,
-                directoryMetadata);
-            if (result.SavedToLocal)
+            if (workbook == null)
             {
-                RememberSavedTemplateGenerationState(workbookKey, workbookName, fingerprint, preparedRules, generationConfiguration);
+                return _lastGenerationState;
             }
-            this.Application.StatusBar = $"校准助手：{result.Message}";
-            Trace.WriteLine($"[VSTO] Template saved. Name={templateName}, Rules={rules?.Count ?? 0}, SyncStatus={result.LocalSyncStatus}");
-            return result;
+
+            await MatchWorkbookIfAvailableAsync(workbook, force: true);
+            return _lastGenerationState;
         }
 
         internal TemplateSaveResult SaveCurrentTemplate(
@@ -176,31 +97,30 @@ namespace ExcelCalibrationAddin.Vsto
             bool createNew = false,
             TemplateDirectoryMetadata directoryMetadata = null,
             bool prepareFromWorkbook = true,
-            string targetRemoteTemplateId = null)
+            string targetTemplateId = null,
+            string expectedWorkbookFingerprint = null)
         {
             EnsureFacade();
             var workbook = this.Application?.ActiveWorkbook as Excel.Workbook;
             var workbookKey = ResolveWorkbookKey(workbook);
             var workbookName = SafeWorkbookName(workbook);
             var preparedRules = prepareFromWorkbook
-                ? _facade.PrepareRulesForTemplateSave(workbook, rules)
+                ? _facade.PrepareRulesForTemplateSave(workbook, rules, expectedWorkbookFingerprint)
                 : TaskPaneModelCloner.CloneRules(rules);
-            var result = _facade.SaveTemplateAsync(
+            var result = _facade.SaveTemplate(
                     templateName,
                     fingerprint,
                     preparedRules,
                     generationConfiguration,
                     createNew,
                     directoryMetadata,
-                    targetRemoteTemplateId)
-                .GetAwaiter()
-                .GetResult();
+                    targetTemplateId);
             if (result.SavedToLocal)
             {
                 RememberSavedTemplateGenerationState(workbookKey, workbookName, fingerprint, preparedRules, generationConfiguration);
             }
             this.Application.StatusBar = $"校准助手：{result.Message}";
-            Trace.WriteLine($"[VSTO] Template saved. Name={templateName}, Rules={rules?.Count ?? 0}, SyncStatus={result.LocalSyncStatus}");
+            Trace.WriteLine($"[VSTO] Template saved. Name={templateName}, Rules={rules?.Count ?? 0}");
             return result;
         }
 
@@ -265,21 +185,20 @@ namespace ExcelCalibrationAddin.Vsto
                     shouldRefreshCurrentWorkbook = shouldRefreshCurrentWorkbook || updated;
                     return updated;
                 },
-                () => _facade.UploadPendingTemplates(),
-                () => _facade.SyncTemplatesAsync().GetAwaiter().GetResult(),
-                (exactFingerprint, action, saveAsTemplateName) =>
-                {
-                    var resolved = _facade.ResolveTemplateConflict(exactFingerprint, action, saveAsTemplateName);
-                    shouldRefreshCurrentWorkbook = shouldRefreshCurrentWorkbook || resolved;
-                    return resolved;
-                },
                 path => _facade.ExportDiagnostics(path, _lastGenerationState),
                  LoadGenerationConfiguration,
                  template => BeginEditSavedTemplate(template),
+                 template => BeginViewSavedTemplate(template),
                  exactFingerprint => _facade.ListSampleDataVersions(exactFingerprint),
                  versionId => _facade.DeleteSampleDataVersion(versionId),
                  () => _facade.ListFormulaRuleDefinitions(),
-                 definition => _facade.SaveFormulaRuleDefinition(definition)))
+                 definition => _facade.SaveFormulaRuleDefinition(definition),
+                 (exactFingerprint, path) =>
+                 {
+                     _facade.ExportTemplatePackage(exactFingerprint, path);
+                     return true;
+                 },
+                 path => _facade.ImportTemplatePackage(path, true)))
             {
                 dialog.ShowDialog();
             }
@@ -302,7 +221,7 @@ namespace ExcelCalibrationAddin.Vsto
             {
                 return false;
             }
-            var state = _facade.BuildSavedTemplateEditorState(template.ExactFingerprint, template.RemoteTemplateId);
+            var state = _facade.BuildSavedTemplateEditorState(template.ExactFingerprint, template.TemplateId);
             if (state == null)
             {
                 MessageBox.Show("模板不存在或已被删除。", "模板库管理", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -311,6 +230,32 @@ namespace ExcelCalibrationAddin.Vsto
 
             _taskPaneControl.SetReadOnlyMode(false);
             _taskPaneControl.BeginEditSavedTemplate(state, template);
+            SetTaskPaneVisible(true);
+            return true;
+        }
+
+        private bool BeginViewSavedTemplate(SavedTemplateInfo template)
+        {
+            if (template == null)
+            {
+                return false;
+            }
+
+            EnsureTaskPane();
+            if (!_taskPaneControl.ConfirmCloseIfDirty())
+            {
+                return false;
+            }
+
+            var state = _facade.BuildSavedTemplateEditorState(template.ExactFingerprint, template.TemplateId);
+            if (state == null)
+            {
+                MessageBox.Show("模板不存在或已被删除。", "模板库管理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+
+            _taskPaneControl.SetReadOnlyMode(true);
+            _taskPaneControl.Bind(state);
             SetTaskPaneVisible(true);
             return true;
         }
@@ -357,7 +302,7 @@ namespace ExcelCalibrationAddin.Vsto
             }
         }
 
-        internal async Task RecognizeCurrentWorkbookAsync()
+        internal void RecognizeCurrentWorkbook()
         {
             EnsureFacade();
             EnsureTaskPane();
@@ -389,30 +334,50 @@ namespace ExcelCalibrationAddin.Vsto
             SetTaskPaneVisible(true);
             _taskPaneControl.SetRecognitionProgress("正在识别模板...", 0, true);
             this.Application.StatusBar = "校准助手：正在识别模板...";
-            RecalculateWorkbook(workbook);
+            var recognitionSucceeded = false;
+            // Recognition is a structural read.  Do not run the generation
+            // gate here: a workbook with a long-running/blocked calculation
+            // must still expose its fields and mapping cards.  Runtime
+            // generation continues to force a full calculation immediately
+            // before formula-result verification.
+            ReportRecognitionProgress(3, "正在读取模板结构（不等待完整重算）...");
+            try
+            {
+                var state = Convert.ToString(this.Application?.CalculationState);
+                Trace.WriteLine($"[VSTO] Recognize continues without full recalculation. CalculationState={state}");
+            }
+            catch (Exception calculationStateError)
+            {
+                Trace.WriteLine($"[VSTO] Recognize calculation state unavailable; continuing structurally. {calculationStateError.Message}");
+            }
 
             try
             {
-                var state = await _facade.RecognizeAsync(workbook, ReportRecognitionProgress);
+                var state = _facade.Recognize(workbook, ReportRecognitionProgress);
+                recognitionSucceeded = true;
                 Trace.WriteLine(
                     $"[VSTO] Recognize finished. Workbook={state.WorkbookName}, " +
-                    $"Fingerprint={state.ExactFingerprint}, Status={state.RemoteStatus}, " +
+                    $"Fingerprint={state.ExactFingerprint}, Status={state.TemplateStatus}, " +
                     $"Mappings={state.MappingItems?.Count ?? 0}, Fields={state.RecognizedFields?.Count ?? 0}");
-                await ApplyRecognitionActionAsync(workbook, state);
+                ApplyRecognitionAction(workbook, state);
             }
             catch (Exception ex)
             {
                 Trace.WriteLine($"[VSTO] Recognize failed: {ex}");
+                _taskPaneControl.SetRecognitionProgress("识别失败：" + ex.Message, 0, true);
                 throw;
             }
             finally
             {
-                _taskPaneControl.SetRecognitionProgress("识别完成", 100, false);
+                // Keep the failure message visible until the next user action;
+                // successful recognition hides the progress indicator below.
+                if (recognitionSucceeded)
+                    _taskPaneControl.SetRecognitionProgress("识别完成", 100, false);
                 this.Application.StatusBar = false;
             }
         }
 
-        private async Task ApplyRecognitionActionAsync(Excel.Workbook workbook, TaskPaneState state)
+        private void ApplyRecognitionAction(Excel.Workbook workbook, TaskPaneState state)
         {
             var workbookKey = ResolveWorkbookKey(workbook);
             RememberGenerationState(workbookKey, state);
@@ -421,7 +386,7 @@ namespace ExcelCalibrationAddin.Vsto
             {
                 if (state?.IsCandidateMatch == true)
                 {
-                    await ApplyCandidateRecognitionActionAsync(workbook, workbookKey, state);
+                    ApplyCandidateRecognitionAction(workbook, workbookKey, state);
                     return;
                 }
 
@@ -431,7 +396,7 @@ namespace ExcelCalibrationAddin.Vsto
                 return;
             }
 
-            var action = TemplateRecognitionActionDialog.ShowDialog(GetExcelMainWindow(), state.RemoteTemplateName);
+            var action = TemplateRecognitionActionDialog.ShowDialog(GetExcelMainWindow(), state.TemplateName);
             if (action == TemplateRecognitionAction.Close)
             {
                 SetTaskPaneVisible(false);
@@ -455,7 +420,7 @@ namespace ExcelCalibrationAddin.Vsto
                 return;
             }
 
-            var draftState = await _facade.RecognizeDraftAsync(workbook, ReportRecognitionProgress);
+            var draftState = _facade.RecognizeDraft(workbook, ReportRecognitionProgress);
             RememberGenerationState(workbookKey, draftState);
             _taskPaneControl.SetReadOnlyMode(false);
             _taskPaneControl.Bind(draftState);
@@ -463,14 +428,14 @@ namespace ExcelCalibrationAddin.Vsto
             RefreshRandomRangeSummary(draftState.DraftRules, draftState.AppliedGenerationConfiguration);
         }
 
-        private async Task ApplyCandidateRecognitionActionAsync(
+        private void ApplyCandidateRecognitionAction(
             Excel.Workbook workbook,
             string workbookKey,
             TaskPaneState state)
         {
             var action = TemplateCandidateActionDialog.ShowDialog(
                 GetExcelMainWindow(),
-                state.RemoteTemplateName,
+                state.TemplateName,
                 state.LocalMatchScore);
 
             if (action == TemplateCandidateAction.Close)
@@ -487,7 +452,7 @@ namespace ExcelCalibrationAddin.Vsto
                 return;
             }
 
-            var draftState = await _facade.RecognizeDraftAsync(workbook, ReportRecognitionProgress);
+            var draftState = _facade.RecognizeDraft(workbook, ReportRecognitionProgress);
             RememberGenerationState(workbookKey, draftState);
             _taskPaneControl.SetReadOnlyMode(false);
             _taskPaneControl.Bind(draftState);

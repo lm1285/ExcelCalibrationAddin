@@ -147,6 +147,11 @@ namespace ExcelCalibrationAddin.Host.Services
                     ?? InferRangeFromLayout(sheet, headerBand, endRow, RangeKeywords, technicalRange, uncertaintyRange, errorRange);
                 var resultRange = FindDataRange(sheet, startRow, endRow, ResultKeywords)
                     ?? InferRangeFromLayout(sheet, headerBand, endRow, ResultKeywords, uncertaintyRange, technicalRange, errorRange);
+                var curveStandardSeriesRange = FindDataRange(sheet, startRow, endRow, FieldHeaderVocabulary.CurveStandardSeriesKeywords);
+                var curveMeasurementSeriesRange = FindDataRange(sheet, startRow, endRow, FieldHeaderVocabulary.CurveMeasurementSeriesKeywords);
+                var curveSlopeRange = FindDataRange(sheet, startRow, endRow, FieldHeaderVocabulary.CurveSlopeKeywords);
+                var curveInterceptRange = FindDataRange(sheet, startRow, endRow, FieldHeaderVocabulary.CurveInterceptKeywords);
+                var curveCorrelationRange = FindDataRange(sheet, startRow, endRow, FieldHeaderVocabulary.CurveCorrelationKeywords);
                 string additionalJudgementError;
                 var additionalJudgementConstraints = BuildAdditionalJudgementConstraints(
                     sheet,
@@ -168,6 +173,7 @@ namespace ExcelCalibrationAddin.Host.Services
                 var normalizedMapping = TemplateRegionMappingNormalizer.Normalize(sheet, new TemplateRegionMapping
                 {
                     ProjectName = field.Alias,
+                    IsTextDescription = MeasurementRuleSemantics.IsTextDescriptionName(field.Alias),
                     SectionRange = new CellRange
                     {
                         SheetName = field.Range.SheetName,
@@ -185,6 +191,11 @@ namespace ExcelCalibrationAddin.Host.Services
                     UncertaintyRange = uncertaintyRange,
                     RangeValueRange = rangeValueRange,
                     ResultRange = resultRange,
+                    CurveStandardSeriesRange = curveStandardSeriesRange,
+                    CurveMeasurementSeriesRange = curveMeasurementSeriesRange,
+                    CurveSlopeRange = curveSlopeRange,
+                    CurveInterceptRange = curveInterceptRange,
+                    CurveCorrelationRange = curveCorrelationRange,
                     AdditionalJudgementConstraints = additionalJudgementConstraints,
                     RecognitionError = additionalJudgementError,
                     Notes = BuildNotes(sheet, startRow, endRow)

@@ -60,10 +60,13 @@ namespace ExcelCalibrationAddin.Host.Generation
         public string BuildCrossItemKey(MeasurementRule rule, double standardValue, string resolvedUnit)
         {
             var unit = (resolvedUnit ?? rule?.FormatRule?.UnitSuffix ?? string.Empty).Trim().ToUpperInvariant();
+            var association = rule?.CrossItemAssociationKey;
+            if (string.IsNullOrWhiteSpace(association)) association = rule?.InstanceKey;
             return string.Join("|", new[]
             {
                 standardValue.ToString("R", CultureInfo.InvariantCulture),
-                unit
+                unit,
+                association ?? string.Empty
             });
         }
 

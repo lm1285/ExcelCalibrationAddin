@@ -11,7 +11,6 @@ using ExcelCalibrationAddin.Host.ViewModels;
 using ExcelCalibrationAddin.Host.Vsto;
 using ExcelCalibrationAddin.Vsto.TaskPane;
 using Microsoft.Office.Tools;
-using Excel = Microsoft.Office.Interop.Excel;
 
 namespace ExcelCalibrationAddin.Vsto
 {
@@ -33,7 +32,6 @@ namespace ExcelCalibrationAddin.Vsto
 
                 var loader = new ConfigurationLoader();
                 var configuration = loader.Load(_configPath);
-                configuration.Backend.AuthorizationToken = new CloudSessionStore().LoadToken();
                 configuration.Generation = LoadGenerationConfiguration();
                 _facade = new VstoAddinFacade(configuration);
                 Trace.WriteLine($"[VSTO] Facade initialized. Config={_configPath}");
@@ -48,45 +46,6 @@ namespace ExcelCalibrationAddin.Vsto
             }
 
             return _generationConfiguration;
-        }
-
-        private void RecalculateWorkbook(Excel.Workbook workbook)
-        {
-            try
-            {
-                if (workbook != null)
-                {
-                    workbook.ForceFullCalculation = true;
-                }
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                if (workbook != null)
-                {
-                    foreach (Excel.Worksheet worksheet in workbook.Worksheets)
-                    {
-                        worksheet.Calculate();
-                    }
-                }
-                return;
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine($"[VSTO] Workbook calculate failed: {ex.Message}");
-            }
-
-            try
-            {
-                this.Application?.Calculate();
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine($"[VSTO] Application calculate failed: {ex.Message}");
-            }
         }
 
         private static bool IsSameRange(CellRange left, CellRange right)

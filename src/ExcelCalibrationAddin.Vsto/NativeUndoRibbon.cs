@@ -18,7 +18,6 @@ namespace ExcelCalibrationAddin.Vsto
       <tab idMso=""TabAddIns"">
         <group id=""CalibrationAssistantGroup"" label=""校准助手"">
           <labelControl id=""lblAddinVersion"" getLabel=""GetLabel"" />
-          <labelControl id=""lblServiceConnection"" getLabel=""GetLabel"" />
           <button id=""btnQuickGenerate"" label=""生成随机数"" size=""large"" imageMso=""CalculateNow"" onAction=""OnButtonAction"" />
           <button id=""btnRecognize"" label=""识别模板"" size=""large"" imageMso=""TableDesign"" onAction=""OnButtonAction"" />
           <button id=""btnTemplateLibrary"" label=""模板库管理"" imageMso=""FileDocumentManageVersions"" onAction=""OnButtonAction"" />
@@ -71,7 +70,6 @@ namespace ExcelCalibrationAddin.Vsto
             switch (control?.Id)
             {
                 case "lblAddinVersion": return _state.lblAddinVersion.Label;
-                case "lblServiceConnection": return _state.lblServiceConnection.Label;
                 case "lblRandomRangeTitle": return _state.lblRandomRangeTitle.Label;
                 case "lblRandomRangeDetail": return _state.lblRandomRangeDetail.Label;
                 default: return string.Empty;

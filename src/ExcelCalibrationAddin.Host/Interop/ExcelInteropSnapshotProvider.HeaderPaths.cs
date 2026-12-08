@@ -111,12 +111,79 @@ namespace ExcelCalibrationAddin.Host.Interop
                     result.Add(new HeaderPath
                     {
                         Column = column,
+                        Axis = HeaderAxis.Column,
+                        Row = headerRowCount,
+                        Range = new CellRange
+                        {
+                            SheetName = sheet.Name,
+                            StartRow = 1,
+                            EndRow = headerRowCount,
+                            StartColumn = column,
+                            EndColumn = column
+                        },
                         Levels = levels
                     });
                 }
             }
 
             return result;
+        }
+
+        private List<HeaderPath> BuildRowHeaderPaths(SheetSnapshot sheet)
+        {
+            var result = new List<HeaderPath>();
+            if (sheet == null || sheet.Cells.Count == 0)
+            {
+                return result;
+            }
+
+            var lookup = BuildCellLookup(sheet);
+            var maxRow = sheet.Cells.Max(cell => cell.Row);
+            var maxColumn = sheet.Cells.Max(cell => cell.Column);
+            var labelColumnLimit = Math.Min(8, maxColumn);
+            for (var row = 1; row <= maxRow; row++)
+            {
+                var levels = new List<string>();
+                var first = 0;
+                var last = 0;
+                for (var column = 1; column <= labelColumnLimit; column++)
+                {
+                    var text = ResolveHeaderText(lookup, row, column);
+                    if (string.IsNullOrWhiteSpace(text)) continue;
+                    if (first == 0) first = column;
+                    last = column;
+                    levels.Add(text.Trim());
+                }
+
+                if (levels.Count == 0 || !HasHeaderDataToRight(sheet, row, last))
+                {
+                    continue;
+                }
+
+                result.Add(new HeaderPath
+                {
+                    Row = row,
+                    Column = last,
+                    Axis = HeaderAxis.Row,
+                    Range = new CellRange
+                    {
+                        SheetName = sheet.Name,
+                        StartRow = row,
+                        EndRow = row,
+                        StartColumn = first,
+                        EndColumn = last
+                    },
+                    Levels = levels
+                });
+            }
+
+            return result;
+        }
+
+        private static bool HasHeaderDataToRight(SheetSnapshot sheet, int row, int lastLabelColumn)
+        {
+            return sheet.Cells.Any(cell => cell.Row == row && cell.Column > lastLabelColumn &&
+                (!string.IsNullOrWhiteSpace(cell.Text) || !string.IsNullOrWhiteSpace(cell.Formula)));
         }
 
         private static Dictionary<string, CellMeta> BuildCellLookup(SheetSnapshot sheet)

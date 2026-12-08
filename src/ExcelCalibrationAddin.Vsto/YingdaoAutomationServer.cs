@@ -155,7 +155,7 @@ namespace ExcelCalibrationAddin.Vsto
 
         private bool IsAuthorized(HttpListenerRequest request)
         {
-            return string.IsNullOrWhiteSpace(_token) ||
+            return !string.IsNullOrWhiteSpace(_token) &&
                 string.Equals(request.Headers["X-Excel-Calibration-Token"], _token, StringComparison.Ordinal);
         }
 

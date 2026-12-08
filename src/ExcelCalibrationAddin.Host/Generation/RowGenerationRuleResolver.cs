@@ -126,14 +126,15 @@ namespace ExcelCalibrationAddin.Host.Generation
                 ?? targetCells.FirstOrDefault();
             var formatText = targetFormatCell?.NumberFormat ?? string.Empty;
             resolved.MeasurementFormat = _formatInterpreter.Interpret(formatText);
-            if (!resolved.MeasurementFormat.DecimalPlaces.HasValue)
+            try
             {
-                resolved.MeasurementFormat.DecimalPlaces = 1;
-                resolved.PrecisionSource = "fallback:1";
+                var precision = MeasurementPrecisionResolver.Resolve(targetFormatCell, source.FormatRule, rowRule.FixedStandardValue);
+                resolved.MeasurementFormat.DecimalPlaces = precision.DecimalPlaces;
+                resolved.PrecisionSource = precision.Source;
             }
-            else
+            catch (InvalidOperationException exception)
             {
-                resolved.PrecisionSource = "target.NumberFormat";
+                return Fail(resolved, exception.Message);
             }
 
             resolved.StandardValue = ResolveNumberInRange(sheet, mapping.StandardValueRange ?? rowRule.StandardValueSource?.Range);

@@ -26,6 +26,11 @@ namespace ExcelCalibrationAddin.Host.Recognition
             mapping.UncertaintyRange = TrimRangeToDataRows(sheet, mapping.UncertaintyRange);
             mapping.RangeValueRange = TrimRangeToDataRows(sheet, mapping.RangeValueRange);
             mapping.ResultRange = TrimRangeToDataRows(sheet, mapping.ResultRange);
+            mapping.CurveStandardSeriesRange = TrimRangeToDataRows(sheet, mapping.CurveStandardSeriesRange);
+            mapping.CurveMeasurementSeriesRange = TrimRangeToDataRows(sheet, mapping.CurveMeasurementSeriesRange);
+            mapping.CurveSlopeRange = TrimRangeToDataRows(sheet, mapping.CurveSlopeRange);
+            mapping.CurveInterceptRange = TrimRangeToDataRows(sheet, mapping.CurveInterceptRange);
+            mapping.CurveCorrelationRange = TrimRangeToDataRows(sheet, mapping.CurveCorrelationRange);
             mapping.SetpointValueRange = ClampToSection(mapping.SetpointValueRange, sectionStartRow, sectionEndRow);
             mapping.StandardValueRange = ClampToSection(mapping.StandardValueRange, sectionStartRow, sectionEndRow);
             mapping.MeasurementValueRange = ClampToSection(mapping.MeasurementValueRange, sectionStartRow, sectionEndRow);
@@ -34,6 +39,11 @@ namespace ExcelCalibrationAddin.Host.Recognition
             mapping.TechnicalRequirementRange = ClampToSection(mapping.TechnicalRequirementRange, sectionStartRow, sectionEndRow);
             mapping.UncertaintyRange = ClampToSection(mapping.UncertaintyRange, sectionStartRow, sectionEndRow);
             mapping.ResultRange = ClampToSection(mapping.ResultRange, sectionStartRow, sectionEndRow);
+            mapping.CurveStandardSeriesRange = ClampToSection(mapping.CurveStandardSeriesRange, sectionStartRow, sectionEndRow);
+            mapping.CurveMeasurementSeriesRange = ClampToSection(mapping.CurveMeasurementSeriesRange, sectionStartRow, sectionEndRow);
+            mapping.CurveSlopeRange = ClampToSection(mapping.CurveSlopeRange, sectionStartRow, sectionEndRow);
+            mapping.CurveInterceptRange = ClampToSection(mapping.CurveInterceptRange, sectionStartRow, sectionEndRow);
+            mapping.CurveCorrelationRange = ClampToSection(mapping.CurveCorrelationRange, sectionStartRow, sectionEndRow);
             return mapping;
         }
 

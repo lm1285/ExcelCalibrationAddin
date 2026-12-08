@@ -42,12 +42,8 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 Rules = JsonConvert.DeserializeObject<List<MeasurementRule>>(reader["rule_json"].ToString() ?? "[]") ?? new List<MeasurementRule>(),
                 GenerationConfiguration = DeserializeGenerationConfiguration(reader["generation_config_json"].ToString()),
                 Status = ReadTemplateStatus(reader["status"]),
-                LocalSyncStatus = ReadTemplateSyncStatus(reader["local_sync_status"]),
-                SyncError = reader["sync_error"].ToString(),
-                HasRemoteConflict = !string.IsNullOrWhiteSpace(reader["conflict_remote_json"].ToString()),
-                RemoteTemplateId = reader["remote_template_id"].ToString(),
-                RemoteVersion = ReadInt(reader["remote_version"]),
-                RemoteUpdatedAt = ReadNullableDate(reader["remote_updated_at"]),
+                TemplateId = reader["template_id"].ToString(),
+                Version = ReadInt(reader["template_version"]),
                 DeletedAt = ReadNullableDate(reader["deleted_at"]),
                 UpdatedAt = DateTime.Parse(reader["updated_at"].ToString() ?? DateTime.UtcNow.ToString("o"))
             };
@@ -216,20 +212,6 @@ namespace ExcelCalibrationAddin.Core.Repositories
             }
 
             return new string(chars.ToArray());
-        }
-
-        private static TemplateSyncStatus ReadTemplateSyncStatus(object raw)
-        {
-            try
-            {
-                return Enum.IsDefined(typeof(TemplateSyncStatus), Convert.ToInt32(raw))
-                    ? (TemplateSyncStatus)Convert.ToInt32(raw)
-                    : TemplateSyncStatus.Synced;
-            }
-            catch
-            {
-                return TemplateSyncStatus.Synced;
-            }
         }
 
     }

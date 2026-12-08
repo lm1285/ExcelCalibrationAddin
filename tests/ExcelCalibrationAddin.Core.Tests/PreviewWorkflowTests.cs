@@ -76,10 +76,10 @@ namespace ExcelCalibrationAddin.Core.Tests
             var rule = new MeasurementRule
             {
                 FieldName = "波长示值误差与重复性的校准",
-                TargetRange = Range("G6:O6"),
+                TargetRange = TestRange(6, 6, 7, 15),
                 FixedStandardValue = 241.3,
                 FixedMpe = 2,
-                ErrorSource = new ParameterSource { Range = Range("S6:U6") },
+                ErrorSource = new ParameterSource { Range = TestRange(6, 6, 19, 21) },
                 ErrorFormula = new ErrorFormulaInfo { HasFormula = true, Formula = "=P6-D6" },
                 FormatRule = new FormatRule { DecimalPlaces = 1 },
                 WritableCells = new[] { 7, 10, 13 }
@@ -90,7 +90,7 @@ namespace ExcelCalibrationAddin.Core.Tests
                     new MeasurementJudgementConstraint
                     {
                         Name = "重复性",
-                        ErrorSource = new ParameterSource { Range = Range("Y6:AA6") },
+                        ErrorSource = new ParameterSource { Range = TestRange(6, 6, 25, 27) },
                         FixedMpe = 1,
                         ErrorType = ErrorType.Absolute,
                         ErrorFormula = new ErrorFormulaInfo
@@ -188,10 +188,10 @@ namespace ExcelCalibrationAddin.Core.Tests
         }
 
         [DataTestMethod]
-        [DataRow(TechnicalRequirementOperator.LessThan, 45d, 63d)]
-        [DataRow(TechnicalRequirementOperator.LessThanOrEqual, 45d, 63d)]
-        [DataRow(TechnicalRequirementOperator.GreaterThan, 216d, 252d)]
-        [DataRow(TechnicalRequirementOperator.GreaterThanOrEqual, 216d, 252d)]
+        [DataRow(TechnicalRequirementOperator.LessThan, 36d, 36d)]
+        [DataRow(TechnicalRequirementOperator.LessThanOrEqual, 36d, 36d)]
+        [DataRow(TechnicalRequirementOperator.GreaterThan, 198d, 198d)]
+        [DataRow(TechnicalRequirementOperator.GreaterThanOrEqual, 198d, 198d)]
         public void SecondsRequirementUsesConfirmedRangeRegardlessOfProjectName(
             TechnicalRequirementOperator requirementOperator,
             double expectedMinimum,
@@ -271,7 +271,7 @@ namespace ExcelCalibrationAddin.Core.Tests
 
             Assert.IsTrue(ExcelCalibrationAddin.Host.Generation.GenerationRuleValidator.IsUpperLimitRule(rule));
             var preview = useCase.PreviewPreResolved(new[] { rule }).Single();
-            Assert.IsTrue(preview.RawValues.All(value => value >= 15 && value <= 21));
+            Assert.IsTrue(preview.RawValues.All(value => Math.Abs(value - 12) < 1e-10));
         }
 
         [TestMethod]
@@ -297,7 +297,7 @@ namespace ExcelCalibrationAddin.Core.Tests
             };
 
             var preview = useCase.PreviewPreResolved(new[] { rule }).Single();
-            Assert.IsTrue(preview.RawValues.All(value => value >= 120 && value <= 140));
+            Assert.IsTrue(preview.RawValues.All(value => Math.Abs(value - 110) < 1e-10));
         }
 
         [TestMethod]
@@ -572,7 +572,7 @@ namespace ExcelCalibrationAddin.Core.Tests
 
             var preview = useCase.PreviewPreResolved(new[] { rule }).Single();
 
-            Assert.IsTrue(preview.RawValues.All(value => value >= 15 && value <= 21));
+            Assert.IsTrue(preview.RawValues.All(value => Math.Abs(value - 12) < 1e-10));
         }
 
         [TestMethod]

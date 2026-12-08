@@ -87,6 +87,7 @@ namespace ExcelCalibrationAddin.Contracts
         public string FormulaA1 { get; set; } = string.Empty;
         public string FormulaR1C1 { get; set; } = string.Empty;
         public string NormalizedStructure { get; set; } = string.Empty;
+        public FormulaCapabilityReport Capabilities { get; set; }
         public List<FormulaReferenceBinding> References { get; set; } = new List<FormulaReferenceBinding>();
         public string RuleId { get; set; } = string.Empty;
         public int? RuleVersion { get; set; }

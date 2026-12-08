@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ExcelCalibrationAddin.Contracts;
+using ExcelCalibrationAddin.Host.Generation;
 
 namespace ExcelCalibrationAddin.Host.Recognition
 {
@@ -29,11 +30,15 @@ namespace ExcelCalibrationAddin.Host.Recognition
                 return new List<MeasurementRowMapping>();
             }
 
+            var columnMappings = LogicalMeasurementPointMapper.TryBuild(sheet, rule);
+            if (columnMappings != null) return columnMappings;
+
             var measurementCells = (rule.WritableCells ?? new List<CellAddress>())
                 .Where(cell => cell != null)
                 .GroupBy(cell => cell.Row)
                 .ToDictionary(group => group.Key, group => group.OrderBy(cell => cell.Column).ToList());
             var usesMaximumError = ErrorFormulaClassifier.IsMaximumError(rule);
+            var isAlarmRule = GenerationRuleValidator.IsAlarmRule(rule);
             var result = new List<MeasurementRowMapping>();
             var orderedRows = measurementCells.Keys.OrderBy(value => value).ToList();
             for (var rowIndex = 0; rowIndex < orderedRows.Count; rowIndex++)
@@ -76,7 +81,7 @@ namespace ExcelCalibrationAddin.Host.Recognition
                         })
                         .ToList()
                 };
-                var missing = BuildMissingFields(mapping, usesMaximumError);
+                var missing = BuildMissingFields(mapping, usesMaximumError, MeasurementRuleSemantics.IsDirectLimit(rule), isAlarmRule);
                 if (!string.IsNullOrWhiteSpace(rule.RecognitionError))
                 {
                     missing.Add(rule.RecognitionError);
@@ -132,13 +137,13 @@ namespace ExcelCalibrationAddin.Host.Recognition
             };
         }
 
-        private static List<string> BuildMissingFields(MeasurementRowMapping mapping, bool usesMaximumError)
+        private static List<string> BuildMissingFields(MeasurementRowMapping mapping, bool usesMaximumError, bool directLimit, bool isAlarmRule)
         {
             var missing = new List<string>();
-            if (mapping.StandardValueRange == null) missing.Add("标准值");
+            if (!isAlarmRule && !directLimit && mapping.StandardValueRange == null) missing.Add("标准值");
             if (mapping.MeasurementCells.Count == 0) missing.Add("测量值");
-            if (!usesMaximumError && mapping.ErrorRange == null) missing.Add("误差");
-            if (mapping.TechnicalRequirementRange == null) missing.Add("技术要求");
+            if (!isAlarmRule && !directLimit && !usesMaximumError && mapping.ErrorRange == null) missing.Add("误差");
+            if (!isAlarmRule && mapping.TechnicalRequirementRange == null) missing.Add("技术要求");
             foreach (var constraint in mapping.AdditionalJudgementConstraints ?? new List<MeasurementJudgementConstraint>())
             {
                 if (constraint == null || constraint.ErrorSource?.Range == null) missing.Add("附属误差");

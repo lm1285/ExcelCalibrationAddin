@@ -1,0 +1,6 @@
+﻿Excel version=16.0; probe process=7796; existing processes=
+PASS: Fourier 5 logical points / 15 measurements / 10 Excel conclusions
+PASS: direct limit / current formula error rejection / mixed merged anchors and formula rollback
+PASS: integer / decimal / percentage / scientific / lower-limit 55 / General rejection / mixed and merged target format preservation
+PASS: cancellation rollback / protected-sheet COM recovery failures / exact locations / blocking callback
+PASS: built VSTO performance scope restores calculation/events/alerts/screen updating

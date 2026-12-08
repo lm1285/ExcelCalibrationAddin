@@ -2,17 +2,9 @@ namespace ExcelCalibrationAddin.Core.Models
 {
     public sealed class PluginConfiguration
     {
-        public BackendConfiguration Backend { get; set; } = new BackendConfiguration();
         public CacheConfiguration Cache { get; set; } = new CacheConfiguration();
         public GenerationConfiguration Generation { get; set; } = new GenerationConfiguration();
         public AutomationConfiguration Automation { get; set; } = new AutomationConfiguration();
-    }
-
-    public sealed class BackendConfiguration
-    {
-        public string BaseUrl { get; set; } = "https://www.wzglpt.top";
-        public string TemplateApiPrefix { get; set; } = "/api/excel-templates";
-        public string AuthorizationToken { get; set; } = string.Empty;
     }
 
     public sealed class AutomationConfiguration
@@ -21,6 +13,7 @@ namespace ExcelCalibrationAddin.Core.Models
         public int Port { get; set; } = 30771;
         public int InternalPort { get; set; } = 30772;
         public string Token { get; set; } = string.Empty;
+        public string ProtectedToken { get; set; } = string.Empty;
     }
 
     public sealed class CacheConfiguration
@@ -30,10 +23,19 @@ namespace ExcelCalibrationAddin.Core.Models
 
     public sealed class GenerationConfiguration
     {
+        public string ConfigurationVersion { get; set; } = "local-v1";
+        public string SelectedPreset { get; set; } = "常规";
+        // Null preserves legacy complete template overrides; an empty list inherits everything.
+        public System.Collections.Generic.List<string> OverriddenProperties { get; set; }
+        [Newtonsoft.Json.JsonIgnore]
+        public System.Collections.Generic.Dictionary<string, string> ResolvedSources { get; set; }
         public string GenerateShortcutKey { get; set; } = "F6";
         public string DefaultDistribution { get; set; } = "Normal";
         public string ResultCalculationMethod { get; set; } = "FormulaBackCalculation";
         public string StandardValueReference { get; set; } = "RecognizedStandardValueRange";
+        public double DirectUpperLimitTargetRatio { get; set; } = 0.2;
+        public double DirectLowerLimitTargetRatio { get; set; } = 1.1;
+        public double DirectLimitRelativeFluctuation { get; set; }
         public bool UseSameDeviationDirection { get; set; } = true;
         public bool UseIndependentDeviationControl { get; set; } = true;
         public double UnifiedErrorMinimumCoefficient { get; set; } = 0.2;
@@ -42,9 +44,9 @@ namespace ExcelCalibrationAddin.Core.Models
         public double PositiveErrorMaximumCoefficient { get; set; } = 0.8;
         public double NegativeErrorMinimumCoefficient { get; set; } = 0.2;
         public double NegativeErrorMaximumCoefficient { get; set; } = 0.8;
-        public double AbsoluteErrorMinimumCoefficient { get; set; } = 0.2;
+        public double AbsoluteErrorMinimumCoefficient { get; set; } = 0.35;
         public double AbsoluteErrorMaximumCoefficient { get; set; } = 0.8;
-        public double MinimumRequirementMinimumCoefficient { get; set; } = 1.05;
+        public double MinimumRequirementMinimumCoefficient { get; set; } = 1.1;
         public double MinimumRequirementMaximumCoefficient { get; set; } = 1.30;
         // Kept for reading legacy configuration files. Resolution is always derived from the template.
         public bool UseDecimalPlacesForResolution { get; set; } = true;

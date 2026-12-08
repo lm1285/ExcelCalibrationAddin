@@ -20,17 +20,21 @@ namespace ExcelCalibrationAddin.Vsto
         private readonly Func<string, bool> _deleteTemplate;
         private readonly Func<string, GenerationConfiguration> _loadTemplateGenerationConfiguration;
         private readonly Func<string, GenerationConfiguration, bool> _updateTemplateGenerationConfiguration;
-        private readonly Func<int> _uploadPendingTemplates;
-        private readonly Func<TemplateSyncRunResult> _syncTemplates;
-        private readonly Func<string, TemplateConflictResolutionAction, string, bool> _resolveTemplateConflict;
         private readonly Func<string, bool> _exportDiagnostics;
         private readonly Func<GenerationConfiguration> _loadGlobalGenerationConfiguration;
         private readonly Func<SavedTemplateInfo, bool> _editTemplate;
+        private readonly Func<SavedTemplateInfo, bool> _viewTemplate;
         private readonly Func<string, IReadOnlyList<SampleDataVersion>> _loadSampleVersions;
         private readonly Func<long, bool> _deleteSampleVersion;
         private readonly Func<IReadOnlyList<FormulaRuleDefinition>> _loadFormulaRules;
         private readonly Action<FormulaRuleDefinition> _saveFormulaRule;
+        private readonly Func<string, string, bool> _exportTemplatePackage;
+        private readonly Func<string, TemplateSaveResult> _importTemplatePackage;
         private readonly DataGridView _templateGrid = new DataGridView();
+        private readonly TextBox _searchBox = new TextBox();
+        private readonly Label _summaryLabel = new Label();
+        private readonly Label _detailsLabel = new Label();
+        private List<SavedTemplateInfo> _allTemplates = new List<SavedTemplateInfo>();
 
         private bool _loading;
 
@@ -40,32 +44,32 @@ namespace ExcelCalibrationAddin.Vsto
             Func<string, bool> deleteTemplate,
             Func<string, GenerationConfiguration> loadTemplateGenerationConfiguration,
             Func<string, GenerationConfiguration, bool> updateTemplateGenerationConfiguration,
-            Func<int> uploadPendingTemplates,
-            Func<TemplateSyncRunResult> syncTemplates,
-            Func<string, TemplateConflictResolutionAction, string, bool> resolveTemplateConflict,
             Func<string, bool> exportDiagnostics,
             Func<GenerationConfiguration> loadGlobalGenerationConfiguration,
             Func<SavedTemplateInfo, bool> editTemplate,
+            Func<SavedTemplateInfo, bool> viewTemplate,
             Func<string, IReadOnlyList<SampleDataVersion>> loadSampleVersions,
             Func<long, bool> deleteSampleVersion,
             Func<IReadOnlyList<FormulaRuleDefinition>> loadFormulaRules,
-            Action<FormulaRuleDefinition> saveFormulaRule)
+            Action<FormulaRuleDefinition> saveFormulaRule,
+            Func<string, string, bool> exportTemplatePackage,
+            Func<string, TemplateSaveResult> importTemplatePackage)
         {
             _loadTemplates = loadTemplates ?? throw new ArgumentNullException(nameof(loadTemplates));
             _updateTemplateStatus = updateTemplateStatus ?? throw new ArgumentNullException(nameof(updateTemplateStatus));
             _deleteTemplate = deleteTemplate ?? throw new ArgumentNullException(nameof(deleteTemplate));
             _loadTemplateGenerationConfiguration = loadTemplateGenerationConfiguration ?? throw new ArgumentNullException(nameof(loadTemplateGenerationConfiguration));
             _updateTemplateGenerationConfiguration = updateTemplateGenerationConfiguration ?? throw new ArgumentNullException(nameof(updateTemplateGenerationConfiguration));
-            _uploadPendingTemplates = uploadPendingTemplates ?? throw new ArgumentNullException(nameof(uploadPendingTemplates));
-            _syncTemplates = syncTemplates ?? throw new ArgumentNullException(nameof(syncTemplates));
-            _resolveTemplateConflict = resolveTemplateConflict ?? throw new ArgumentNullException(nameof(resolveTemplateConflict));
             _exportDiagnostics = exportDiagnostics ?? throw new ArgumentNullException(nameof(exportDiagnostics));
             _loadGlobalGenerationConfiguration = loadGlobalGenerationConfiguration ?? throw new ArgumentNullException(nameof(loadGlobalGenerationConfiguration));
             _editTemplate = editTemplate ?? throw new ArgumentNullException(nameof(editTemplate));
+            _viewTemplate = viewTemplate ?? editTemplate;
             _loadSampleVersions = loadSampleVersions ?? throw new ArgumentNullException(nameof(loadSampleVersions));
             _deleteSampleVersion = deleteSampleVersion ?? throw new ArgumentNullException(nameof(deleteSampleVersion));
             _loadFormulaRules = loadFormulaRules ?? throw new ArgumentNullException(nameof(loadFormulaRules));
             _saveFormulaRule = saveFormulaRule ?? throw new ArgumentNullException(nameof(saveFormulaRule));
+            _exportTemplatePackage = exportTemplatePackage ?? throw new ArgumentNullException(nameof(exportTemplatePackage));
+            _importTemplatePackage = importTemplatePackage ?? throw new ArgumentNullException(nameof(importTemplatePackage));
 
             InitializeLayout();
             LoadTemplates();
@@ -78,11 +82,32 @@ namespace ExcelCalibrationAddin.Vsto
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(1190, 420);
+            ClientSize = new Size(1190, 480);
             Font = new Font("Microsoft YaHei UI", 9F);
 
-            _templateGrid.Location = new Point(18, 18);
-            _templateGrid.Size = new Size(1154, 330);
+            var searchLabel = new Label
+            {
+                Text = "筛选",
+                Location = new Point(18, 18),
+                AutoSize = true
+            };
+            _searchBox.Location = new Point(58, 14);
+            _searchBox.Size = new Size(220, 24);
+            _searchBox.TextChanged += (sender, args) => ApplyTemplateFilter();
+
+
+            _summaryLabel.Location = new Point(290, 18);
+            _summaryLabel.Size = new Size(880, 22);
+            _summaryLabel.ForeColor = Color.DimGray;
+            _summaryLabel.TextAlign = ContentAlignment.MiddleLeft;
+
+            _detailsLabel.Location = new Point(18, 354);
+            _detailsLabel.Size = new Size(1154, 42);
+            _detailsLabel.ForeColor = Color.DimGray;
+            _detailsLabel.AutoEllipsis = true;
+
+            _templateGrid.Location = new Point(18, 48);
+            _templateGrid.Size = new Size(1154, 298);
             _templateGrid.AllowUserToAddRows = false;
             _templateGrid.AllowUserToDeleteRows = false;
             _templateGrid.AllowUserToResizeRows = false;
@@ -96,47 +121,32 @@ namespace ExcelCalibrationAddin.Vsto
             _templateGrid.EditMode = DataGridViewEditMode.EditOnEnter;
             _templateGrid.CurrentCellDirtyStateChanged += TemplateGrid_CurrentCellDirtyStateChanged;
             _templateGrid.CellValueChanged += TemplateGrid_CellValueChanged;
+            _templateGrid.SelectionChanged += (sender, args) => UpdateSelectedTemplateDetails();
 
             _templateGrid.Columns.Add(CreateTextColumn("模板名称", 210, true));
             _templateGrid.Columns.Add(CreateTextColumn("\u6a21\u677f\u540d\u79f0", 155, true));
             _templateGrid.Columns.Add(CreateTextColumn("\u72ec\u7acb\u547d\u540d", 140, true));
             _templateGrid.Columns.Add(CreateTextColumn("\u6a21\u677f\u7f16\u7801", 115, true));
             _templateGrid.Columns.Add(CreateStatusColumn());
-            _templateGrid.Columns.Add(CreateTextColumn("同步", 95, true));
+            _templateGrid.Columns.Add(CreateTextColumn("版本", 58, true));
             _templateGrid.Columns.Add(CreateTextColumn("规则数", 60, true));
             _templateGrid.Columns.Add(CreateTextColumn("更新时间", 140, true));
             _templateGrid.Columns.Add(CreateTextColumn("指纹", 120, true));
 
             _templateGrid.Columns[0].HeaderText = "\u6d4b\u91cf\u9886\u57df";
 
-            var syncButton = new Button
-            {
-                Text = "立即同步",
-                Location = new Point(160, 366),
-                Size = new Size(100, 30)
-            };
-            syncButton.Click += SyncButton_Click;
-
-            var conflictButton = new Button
-            {
-                Text = "处理冲突",
-                Location = new Point(268, 366),
-                Size = new Size(100, 30)
-            };
-            conflictButton.Click += ConflictButton_Click;
-
             var exportButton = new Button
             {
                 Text = "导出诊断包",
-                Location = new Point(18, 366),
+                Location = new Point(18, 414),
                 Size = new Size(132, 30)
             };
             exportButton.Click += ExportButton_Click;
 
             var deleteButton = new Button
             {
-                Text = "删除",
-                Location = new Point(378, 366),
+                Text = "废止",
+                Location = new Point(160, 414),
                 Size = new Size(84, 30)
             };
             deleteButton.Click += DeleteButton_Click;
@@ -144,15 +154,23 @@ namespace ExcelCalibrationAddin.Vsto
             var editButton = new Button
             {
                 Text = "编辑模板",
-                Location = new Point(750, 366),
+                Location = new Point(552, 414),
                 Size = new Size(100, 30)
             };
             editButton.Click += EditButton_Click;
 
+            var viewButton = new Button
+            {
+                Text = "查看模板",
+                Location = new Point(444, 414),
+                Size = new Size(100, 30)
+            };
+            viewButton.Click += ViewButton_Click;
+
             var sampleButton = new Button
             {
                 Text = "样本数据",
-                Location = new Point(858, 366),
+                Location = new Point(660, 414),
                 Size = new Size(100, 30)
             };
             sampleButton.Click += SampleButton_Click;
@@ -160,7 +178,7 @@ namespace ExcelCalibrationAddin.Vsto
             var configButton = new Button
             {
                 Text = "独立配置",
-                Location = new Point(470, 366),
+                Location = new Point(252, 414),
                 Size = new Size(92, 30)
             };
             configButton.Click += ConfigureButton_Click;
@@ -168,7 +186,7 @@ namespace ExcelCalibrationAddin.Vsto
             var resetConfigButton = new Button
             {
                 Text = "使用全局",
-                Location = new Point(570, 366),
+                Location = new Point(352, 414),
                 Size = new Size(84, 30)
             };
             resetConfigButton.Click += ResetConfigurationButton_Click;
@@ -176,29 +194,50 @@ namespace ExcelCalibrationAddin.Vsto
             var formulaButton = new Button
             {
                 Text = "公式规则",
-                Location = new Point(968, 366),
+                Location = new Point(768, 414),
                 Size = new Size(100, 30)
             };
             formulaButton.Click += FormulaButton_Click;
+
+            var exportPackageButton = new Button
+            {
+                Text = "导出模板包",
+                Location = new Point(876, 414),
+                Size = new Size(100, 30)
+            };
+            exportPackageButton.Click += ExportTemplatePackageButton_Click;
+
+            var importPackageButton = new Button
+            {
+                Text = "导入模板包",
+                Location = new Point(984, 414),
+                Size = new Size(76, 30)
+            };
+            importPackageButton.Click += ImportTemplatePackageButton_Click;
 
             var closeButton = new Button
             {
                 Text = "关闭",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(658, 366),
+                Location = new Point(1068, 414),
                 Size = new Size(84, 30)
             };
 
             Controls.Add(_templateGrid);
+            Controls.Add(searchLabel);
+            Controls.Add(_searchBox);
+            Controls.Add(_summaryLabel);
+            Controls.Add(_detailsLabel);
             Controls.Add(exportButton);
-            Controls.Add(syncButton);
-            Controls.Add(conflictButton);
             Controls.Add(deleteButton);
+            Controls.Add(viewButton);
             Controls.Add(editButton);
             Controls.Add(sampleButton);
             Controls.Add(configButton);
             Controls.Add(resetConfigButton);
             Controls.Add(formulaButton);
+            Controls.Add(exportPackageButton);
+            Controls.Add(importPackageButton);
             Controls.Add(closeButton);
             CancelButton = closeButton;
         }
@@ -208,6 +247,61 @@ namespace ExcelCalibrationAddin.Vsto
             using (var dialog = new FormulaRuleCatalogDialog(_loadFormulaRules, _saveFormulaRule))
             {
                 dialog.ShowDialog(this);
+            }
+        }
+
+        private void ExportTemplatePackageButton_Click(object sender, EventArgs e)
+        {
+            var template = GetSelectedTemplate();
+            if (template == null)
+            {
+                MessageBox.Show("请先选择一个模板。", "模板包", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using (var dialog = new SaveFileDialog
+            {
+                Filter = "模板包 (*.json)|*.json|所有文件 (*.*)|*.*",
+                FileName = $"template-package-{template.Version}-{DateTime.Now:yyyyMMddHHmmss}.json",
+                AddExtension = true,
+                DefaultExt = "json"
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    if (_exportTemplatePackage(template.ExactFingerprint, dialog.FileName))
+                        MessageBox.Show("模板包已导出。", "模板包", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    else
+                        MessageBox.Show("模板包导出失败。", "模板包", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"模板包导出失败：{ex.Message}", "模板包", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        private void ImportTemplatePackageButton_Click(object sender, EventArgs e)
+        {
+            using (var dialog = new OpenFileDialog
+            {
+                Filter = "模板包 (*.json)|*.json|所有文件 (*.*)|*.*",
+                Multiselect = false
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    var result = _importTemplatePackage(dialog.FileName);
+                    MessageBox.Show(result?.Message ?? "模板包已导入。", "模板包", MessageBoxButtons.OK,
+                        result?.SavedToLocal == true ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                    if (result?.SavedToLocal == true) LoadTemplates();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"模板包导入失败：{ex.Message}", "模板包", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             }
         }
 
@@ -242,41 +336,107 @@ namespace ExcelCalibrationAddin.Vsto
             _loading = true;
             try
             {
+                _allTemplates = (_loadTemplates() ?? new List<SavedTemplateInfo>()).ToList();
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            ApplyTemplateFilter();
+        }
+
+        private void ApplyTemplateFilter()
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            var search = (_searchBox.Text ?? string.Empty).Trim();
+            var templates = _allTemplates
+                .Where(item => string.IsNullOrWhiteSpace(search) || MatchesSearch(item, search))
+                .OrderBy(item => item.DirectoryMetadata?.MeasurementDomain ?? string.Empty)
+                .ThenBy(item => item.DirectoryMetadata?.TemplateName ?? item.TemplateName)
+                .ThenBy(item => item.DirectoryMetadata?.VariantName ?? string.Empty)
+                .ToList();
+
+            _loading = true;
+            try
+            {
                 _templateGrid.Rows.Clear();
-                var templates = _loadTemplates() ?? new List<SavedTemplateInfo>();
                 foreach (var template in templates
                     .OrderBy(item => item.DirectoryMetadata?.MeasurementDomain ?? string.Empty)
                     .ThenBy(item => item.DirectoryMetadata?.TemplateName ?? item.TemplateName)
                     .ThenBy(item => item.DirectoryMetadata?.VariantName ?? string.Empty))
                 {
-                    var displayName = template.TemplateName +
-                        (template.HasGenerationConfigurationOverride ? "（独立配置）" : "（全局配置）");
                     var metadata = template.DirectoryMetadata ?? new TemplateDirectoryMetadata();
-                    displayName = string.IsNullOrWhiteSpace(metadata.MeasurementDomain)
+                    var displayName = string.IsNullOrWhiteSpace(metadata.MeasurementDomain)
                         ? "\u672a\u5206\u7c7b"
                         : metadata.MeasurementDomain;
+
                     var rowIndex = _templateGrid.Rows.Add(
                         displayName,
                         string.IsNullOrWhiteSpace(metadata.TemplateName) ? template.TemplateName : metadata.TemplateName,
                         string.IsNullOrWhiteSpace(metadata.VariantName) ? "\u9ed8\u8ba4\u65b9\u6848" : metadata.VariantName,
                         metadata.TemplateCode ?? string.Empty,
                         TranslateStatus(template.Status),
-                        TranslateSyncStatus(template.LocalSyncStatus),
+                        template.Version > 0 ? $"v{template.Version}" : "本地",
                         template.RuleCount.ToString(),
-                        template.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+                        ResolveUpdatedAt(template).ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
                         ShortenFingerprint(template.ExactFingerprint));
-                    if (!string.IsNullOrWhiteSpace(template.SyncError))
-                    {
-                        _templateGrid.Rows[rowIndex].Cells[StatusColumnIndex + 1].ToolTipText = template.SyncError;
-                    }
-
                     _templateGrid.Rows[rowIndex].Tag = template;
                 }
+
+                _summaryLabel.Text = BuildSummary(_allTemplates, templates);
+                UpdateSelectedTemplateDetails();
             }
             finally
             {
                 _loading = false;
             }
+        }
+
+        private static bool MatchesSearch(SavedTemplateInfo template, string search)
+        {
+            var metadata = template?.DirectoryMetadata;
+            return ContainsIgnoreCase(template?.TemplateName, search) ||
+                ContainsIgnoreCase(metadata?.MeasurementDomain, search) ||
+                ContainsIgnoreCase(metadata?.TemplateName, search) ||
+                ContainsIgnoreCase(metadata?.VariantName, search) ||
+                ContainsIgnoreCase(metadata?.TemplateCode, search) ||
+                ContainsIgnoreCase(template?.TemplateId, search) ||
+                ContainsIgnoreCase(template?.ExactFingerprint, search);
+        }
+
+        private static bool ContainsIgnoreCase(string value, string search)
+        {
+            return !string.IsNullOrWhiteSpace(value) &&
+                value.IndexOf(search ?? string.Empty, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static DateTime ResolveUpdatedAt(SavedTemplateInfo template)
+        {
+            return template?.UpdatedAt ?? DateTime.MinValue;
+        }
+
+        private static string BuildSummary(IReadOnlyList<SavedTemplateInfo> all, IReadOnlyList<SavedTemplateInfo> visible)
+        {
+            var templates = all ?? new List<SavedTemplateInfo>();
+            return $"显示 {visible?.Count ?? 0}/{templates.Count} 个模板。";
+        }
+
+        private void UpdateSelectedTemplateDetails()
+        {
+            var template = GetSelectedTemplate();
+            if (template == null)
+            {
+                _detailsLabel.Text = "选择模板后可查看版本和指纹。";
+                return;
+            }
+
+            var version = template.Version > 0 ? $"v{template.Version}" : "本地草稿";
+            _detailsLabel.Text = $"{template.TemplateName} · {version} · 指纹 {ShortenFingerprint(template.ExactFingerprint)} · {TranslateStatus(template.Status)}";
         }
 
         private void TemplateGrid_CurrentCellDirtyStateChanged(object sender, EventArgs e)
@@ -319,72 +479,6 @@ namespace ExcelCalibrationAddin.Vsto
             LoadTemplates();
         }
 
-        private void SyncButton_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                var result = _syncTemplates();
-                LoadTemplates();
-                MessageBox.Show(
-                    BuildSyncMessage(result),
-                    "模板库同步",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"模板同步失败：{ex.Message}", "模板库同步", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                LoadTemplates();
-            }
-        }
-
-        private void ConflictButton_Click(object sender, EventArgs e)
-        {
-            var template = GetSelectedTemplate();
-            if (template == null)
-            {
-                MessageBox.Show("请先选择一个模板。", "模板冲突", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            if (template.LocalSyncStatus != TemplateSyncStatus.Conflict || !template.HasRemoteConflict)
-            {
-                MessageBox.Show("当前模板没有可处理的远端冲突。", "模板冲突", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            var choice = ShowConflictChoice(template.TemplateName);
-            if (!choice.HasValue)
-            {
-                return;
-            }
-
-            var saveAsName = string.Empty;
-            if (choice.Value == TemplateConflictResolutionAction.SaveAs &&
-                !TryPromptTemplateName(template.TemplateName + "-本地副本", out saveAsName))
-            {
-                return;
-            }
-
-            try
-            {
-                if (_resolveTemplateConflict(template.ExactFingerprint, choice.Value, saveAsName))
-                {
-                    LoadTemplates();
-                    MessageBox.Show("模板冲突已处理。", "模板冲突", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-
-                MessageBox.Show("模板冲突处理失败，可能已被其他操作处理。", "模板冲突", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                LoadTemplates();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"模板冲突处理失败：{ex.Message}", "模板冲突", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                LoadTemplates();
-            }
-        }
-
         private void ExportButton_Click(object sender, EventArgs e)
         {
             using (var dialog = new SaveFileDialog
@@ -412,21 +506,6 @@ namespace ExcelCalibrationAddin.Vsto
             }
         }
 
-        private static string BuildSyncMessage(TemplateSyncRunResult result)
-        {
-            if (result == null)
-            {
-                return "模板同步未返回结果。";
-            }
-
-            if (!result.Succeeded)
-            {
-                return $"模板同步失败：{result.ErrorMessage}";
-            }
-
-            return $"同步完成：更新 {result.AppliedCount} 个，冲突 {result.ConflictCount} 个，忽略 {result.IgnoredCount} 个，失败 {result.FailedCount} 个；待上传成功 {result.PendingUploadsSucceeded} 个。";
-        }
-
         private void DeleteButton_Click(object sender, EventArgs e)
         {
             var template = GetSelectedTemplate();
@@ -437,7 +516,7 @@ namespace ExcelCalibrationAddin.Vsto
             }
 
             var confirm = MessageBox.Show(
-                $"确定删除模板“{template.TemplateName}”吗？",
+                $"确定废止模板“{template.TemplateName}”吗？废止版本会保留在本地历史记录中，不能重新启用。",
                 "模板库管理",
                 MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Question);
@@ -473,6 +552,20 @@ namespace ExcelCalibrationAddin.Vsto
             Close();
         }
 
+        private void ViewButton_Click(object sender, EventArgs e)
+        {
+            var template = GetSelectedTemplate();
+            if (template == null)
+            {
+                MessageBox.Show("请先选择一个模板。", "模板库管理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // Viewing follows the recognition flow: the task pane is opened in
+            // read-only mode and cannot accidentally create a new draft.
+            _viewTemplate(template);
+        }
+
         private void SampleButton_Click(object sender, EventArgs e)
         {
             var template = GetSelectedTemplate();
@@ -499,8 +592,9 @@ namespace ExcelCalibrationAddin.Vsto
                 return;
             }
 
-            var configuration = _loadTemplateGenerationConfiguration(template.ExactFingerprint) ??
-                _loadGlobalGenerationConfiguration();
+            var globalConfiguration = _loadGlobalGenerationConfiguration();
+            var savedConfiguration = _loadTemplateGenerationConfiguration(template.ExactFingerprint);
+            var configuration = ExcelCalibrationAddin.Core.Services.GenerationConfigurationResolver.Resolve(globalConfiguration, savedConfiguration).Configuration;
 
             using (var dialog = new RandomGenerationConfigurationDialog(configuration))
             {
@@ -509,7 +603,11 @@ namespace ExcelCalibrationAddin.Vsto
                     return;
                 }
 
-                if (_updateTemplateGenerationConfiguration(template.ExactFingerprint, dialog.Configuration))
+                var editedConfiguration = dialog.Configuration;
+                var changed = ExcelCalibrationAddin.Core.Services.GenerationConfigurationResolver.Difference(configuration, editedConfiguration);
+                editedConfiguration.OverriddenProperties = savedConfiguration != null && savedConfiguration.OverriddenProperties == null
+                    ? null : (savedConfiguration?.OverriddenProperties ?? new List<string>()).Concat(changed.Values.Keys).Distinct().ToList();
+                if (_updateTemplateGenerationConfiguration(template.ExactFingerprint, editedConfiguration))
                 {
                     LoadTemplates();
                     return;
@@ -563,126 +661,6 @@ namespace ExcelCalibrationAddin.Vsto
             return _templateGrid.SelectedRows[0].Tag as SavedTemplateInfo;
         }
 
-        private static TemplateConflictResolutionAction? ShowConflictChoice(string templateName)
-        {
-            using (var form = new Form())
-            using (var label = new Label())
-            using (var keepLocalButton = new Button())
-            using (var useRemoteButton = new Button())
-            using (var saveAsButton = new Button())
-            using (var cancelButton = new Button())
-            {
-                TemplateConflictResolutionAction? selected = null;
-                form.Text = "模板冲突";
-                form.StartPosition = FormStartPosition.CenterParent;
-                form.FormBorderStyle = FormBorderStyle.FixedDialog;
-                form.MaximizeBox = false;
-                form.MinimizeBox = false;
-                form.ClientSize = new Size(420, 150);
-                form.Font = new Font("Microsoft YaHei UI", 9F);
-
-                label.Text = $"模板“{templateName}”同时存在本地待上传版本和远端更新，请选择处理方式。";
-                label.Location = new Point(18, 18);
-                label.Size = new Size(384, 48);
-
-                keepLocalButton.Text = "保留本地";
-                keepLocalButton.Location = new Point(18, 92);
-                keepLocalButton.Size = new Size(88, 30);
-                keepLocalButton.Click += (sender, args) =>
-                {
-                    selected = TemplateConflictResolutionAction.KeepLocal;
-                    form.DialogResult = DialogResult.OK;
-                    form.Close();
-                };
-
-                useRemoteButton.Text = "使用远端";
-                useRemoteButton.Location = new Point(116, 92);
-                useRemoteButton.Size = new Size(88, 30);
-                useRemoteButton.Click += (sender, args) =>
-                {
-                    selected = TemplateConflictResolutionAction.UseRemote;
-                    form.DialogResult = DialogResult.OK;
-                    form.Close();
-                };
-
-                saveAsButton.Text = "另存";
-                saveAsButton.Location = new Point(214, 92);
-                saveAsButton.Size = new Size(78, 30);
-                saveAsButton.Click += (sender, args) =>
-                {
-                    selected = TemplateConflictResolutionAction.SaveAs;
-                    form.DialogResult = DialogResult.OK;
-                    form.Close();
-                };
-
-                cancelButton.Text = "取消";
-                cancelButton.Location = new Point(302, 92);
-                cancelButton.Size = new Size(78, 30);
-                cancelButton.DialogResult = DialogResult.Cancel;
-
-                form.Controls.Add(label);
-                form.Controls.Add(keepLocalButton);
-                form.Controls.Add(useRemoteButton);
-                form.Controls.Add(saveAsButton);
-                form.Controls.Add(cancelButton);
-                form.CancelButton = cancelButton;
-
-                return form.ShowDialog() == DialogResult.OK ? selected : null;
-            }
-        }
-
-        private static bool TryPromptTemplateName(string defaultName, out string templateName)
-        {
-            using (var form = new Form())
-            using (var label = new Label())
-            using (var textBox = new TextBox())
-            using (var okButton = new Button())
-            using (var cancelButton = new Button())
-            {
-                form.Text = "另存模板";
-                form.StartPosition = FormStartPosition.CenterParent;
-                form.FormBorderStyle = FormBorderStyle.FixedDialog;
-                form.MaximizeBox = false;
-                form.MinimizeBox = false;
-                form.ClientSize = new Size(360, 140);
-                form.Font = new Font("Microsoft YaHei UI", 9F);
-
-                label.Text = "请输入新模板名称：";
-                label.Location = new Point(18, 18);
-                label.Size = new Size(320, 24);
-
-                textBox.Text = defaultName ?? string.Empty;
-                textBox.Location = new Point(18, 48);
-                textBox.Size = new Size(320, 24);
-
-                okButton.Text = "确定";
-                okButton.Location = new Point(174, 92);
-                okButton.Size = new Size(76, 30);
-                okButton.DialogResult = DialogResult.OK;
-
-                cancelButton.Text = "取消";
-                cancelButton.Location = new Point(262, 92);
-                cancelButton.Size = new Size(76, 30);
-                cancelButton.DialogResult = DialogResult.Cancel;
-
-                form.Controls.Add(label);
-                form.Controls.Add(textBox);
-                form.Controls.Add(okButton);
-                form.Controls.Add(cancelButton);
-                form.AcceptButton = okButton;
-                form.CancelButton = cancelButton;
-
-                if (form.ShowDialog() != DialogResult.OK || string.IsNullOrWhiteSpace(textBox.Text))
-                {
-                    templateName = string.Empty;
-                    return false;
-                }
-
-                templateName = textBox.Text.Trim();
-                return true;
-            }
-        }
-
         private static TemplateLifecycleStatus ParseStatus(string status)
         {
             if (string.Equals(status, "废止", StringComparison.Ordinal))
@@ -708,21 +686,6 @@ namespace ExcelCalibrationAddin.Vsto
                     return "废止";
                 default:
                     return "启用";
-            }
-        }
-
-        private static string TranslateSyncStatus(TemplateSyncStatus status)
-        {
-            switch (status)
-            {
-                case TemplateSyncStatus.PendingUpload:
-                    return "待上传";
-                case TemplateSyncStatus.Conflict:
-                    return "冲突";
-                case TemplateSyncStatus.SyncFailed:
-                    return "同步失败";
-                default:
-                    return "已同步";
             }
         }
 

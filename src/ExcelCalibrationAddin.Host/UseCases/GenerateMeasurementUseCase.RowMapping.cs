@@ -139,6 +139,59 @@ namespace ExcelCalibrationAddin.Host.UseCases
             return result;
         }
 
+        private static Dictionary<int, double> ResolveEffectiveStandardValuesByRow(
+            WorkbookSnapshot snapshot,
+            MeasurementRule rule,
+            IReadOnlyList<int> targetRows)
+        {
+            if (!MeasurementRuleSemantics.IsTwoInputRelation(rule))
+                return ResolveStandardValuesByRow(snapshot, rule?.StandardValueSource?.Range, targetRows);
+            var first = ResolveStandardValuesByRow(snapshot, rule.StandardValueSource?.Range, targetRows);
+            var second = ResolveStandardValuesByRow(snapshot, rule.SetpointSource?.Range, targetRows);
+            var result = new Dictionary<int, double>();
+            foreach (var row in first.Keys.Intersect(second.Keys).OrderBy(value => value))
+            {
+                var left = first[row];
+                var right = second[row];
+                if (rule.TwoInputOperation == TwoInputRelationOperation.Ratio)
+                {
+                    if (Math.Abs(right) <= 1e-12)
+                        throw new InvalidOperationException($"“{GenerationRuleValidator.ResolveRuleName(rule)}”两输入比值的第二输入不能为零。");
+                    result[row] = left / right;
+                }
+                else
+                {
+                    result[row] = left - right;
+                }
+            }
+            return result;
+        }
+
+        private static void ResolveTwoInputStandardValue(MeasurementRule rule, WorkbookSnapshot snapshot)
+        {
+            if (!MeasurementRuleSemantics.IsTwoInputRelation(rule) || snapshot == null)
+                return;
+            rule.FixedStandardValue = null;
+            if (rule.StandardValueSource?.Range == null || rule.SetpointSource?.Range == null)
+                return;
+            var firstValues = ResolveStandardValuesByRow(snapshot, rule.StandardValueSource.Range);
+            var secondValues = ResolveStandardValuesByRow(snapshot, rule.SetpointSource.Range);
+            if (firstValues.Count == 0 || secondValues.Count == 0)
+                return;
+            var first = firstValues.Values.First();
+            var second = secondValues.Values.First();
+            if (rule.TwoInputOperation == TwoInputRelationOperation.Ratio)
+            {
+                if (Math.Abs(second) <= 1e-12)
+                    throw new InvalidOperationException($"“{GenerationRuleValidator.ResolveRuleName(rule)}”两输入比值的第二输入不能为零。");
+                rule.FixedStandardValue = first / second;
+            }
+            else
+            {
+                rule.FixedStandardValue = first - second;
+            }
+        }
+
         private static CellRange AlignRangeToTargetRows(CellRange range, IReadOnlyList<int> targetRows)
         {
             if (range == null || targetRows == null || targetRows.Count <= 1)

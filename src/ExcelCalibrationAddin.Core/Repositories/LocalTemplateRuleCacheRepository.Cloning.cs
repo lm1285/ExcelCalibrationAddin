@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using System.IO;
@@ -18,8 +18,10 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 return null;
             }
 
+            var templateDefinition = TemplateDefinitionCloner.Clone(rule.TemplateDefinition);
             return new MeasurementRule
             {
+                MatchContract = TemplateItemMatchContract.Clone(rule.MatchContract),
                 FieldName = rule.FieldName,
                 FieldAlias = rule.FieldAlias,
                 BlockOrdinal = rule.BlockOrdinal,
@@ -33,6 +35,7 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 DistributionMode = rule.DistributionMode,
                 FormatRule = CloneFormatRule(rule.FormatRule),
                 SetpointSource = CloneParameterSource(rule.SetpointSource),
+                TwoInputOperation = rule.TwoInputOperation,
                 StandardValueSource = CloneParameterSource(rule.StandardValueSource),
                 AverageSource = CloneParameterSource(rule.AverageSource),
                 ErrorSource = CloneParameterSource(rule.ErrorSource),
@@ -53,12 +56,35 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 RowMappings = CloneRowMappings(rule.RowMappings),
                 GroupSize = rule.GroupSize,
                 IsEnabled = rule.IsEnabled,
+                IsTextDescription = rule.IsTextDescription,
+                TextDescriptionOverride = rule.TextDescriptionOverride,
                 PositiveDirectionOnly = rule.PositiveDirectionOnly,
                 NegativeDirectionOnly = rule.NegativeDirectionOnly,
                 GenerationCoefficientOverride = CloneCoefficientOverride(rule.GenerationCoefficientOverride),
+                GenerationSettings = GenerationConfigurationPatch.Clone(rule.GenerationSettings),
                 ErrorFormula = CloneErrorFormula(rule.ErrorFormula),
                 AdditionalJudgementConstraints = CloneJudgementConstraints(rule.AdditionalJudgementConstraints),
-                TemplateDefinition = TemplateDefinitionCloner.Clone(rule.TemplateDefinition)
+                CrossItemRelations = (rule.CrossItemRelations ?? new List<CrossItemRelationDefinition>())
+                    .Where(item => item != null)
+                    .Select(item => new CrossItemRelationDefinition
+                    {
+                        SourceItemKey = item.SourceItemKey,
+                        TargetItemKey = item.TargetItemKey,
+                        Kind = item.Kind,
+                        Coefficient = item.Coefficient,
+                        MinimumDifference = item.MinimumDifference,
+                        MaximumDifference = item.MaximumDifference,
+                        Enabled = item.Enabled,
+                        Unit = item.Unit
+                    }).ToList(),
+                TemplateDefinition = templateDefinition,
+                ItemKind = rule.ItemKind,
+                InstanceKey = rule.InstanceKey,
+                CrossItemAssociationKey = rule.CrossItemAssociationKey,
+                ManualRangeFields = rule.ManualRangeFields?.ToList() ?? new List<string>(),
+                ManualSectionAnchor = CloneRange(rule.ManualSectionAnchor),
+                MeasurementGroups = templateDefinition?.MeasurementGroups ??
+                    new List<MeasurementGroup>()
             };
         }
 
@@ -75,7 +101,8 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 IsScientificNotation = rule.IsScientificNotation,
                 IsPercentage = rule.IsPercentage,
                 UnitSuffix = rule.UnitSuffix,
-                RawNumberFormat = rule.RawNumberFormat
+                RawNumberFormat = rule.RawNumberFormat,
+                DecimalPlacesExplicitlyConfigured = rule.DecimalPlacesExplicitlyConfigured
             };
         }
 
@@ -150,7 +177,16 @@ namespace ExcelCalibrationAddin.Core.Repositories
                     AdditionalJudgementConstraints = CloneJudgementConstraints(item.AdditionalJudgementConstraints),
                     IsComplete = item.IsComplete,
                     StatusMessage = item.StatusMessage,
-                    RecognitionError = item.RecognitionError
+                    RecognitionError = item.RecognitionError,
+                    Column = item.Column,
+                    Axis = item.Axis,
+                    MeasurementPointId = item.MeasurementPointId,
+                    MeasurementGroupId = item.MeasurementGroupId,
+                    InstanceKey = item.InstanceKey,
+                    StandardValueCells = CloneCellAddresses(item.StandardValueCells),
+                    AverageCells = CloneCellAddresses(item.AverageCells),
+                    ErrorCells = CloneCellAddresses(item.ErrorCells),
+                    TechnicalRequirementCells = CloneCellAddresses(item.TechnicalRequirementCells)
                 })
                 .ToList();
         }

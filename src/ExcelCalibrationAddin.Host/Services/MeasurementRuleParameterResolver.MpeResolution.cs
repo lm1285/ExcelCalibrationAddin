@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using ExcelCalibrationAddin.Contracts;
+using ExcelCalibrationAddin.Core.Services;
 using ExcelCalibrationAddin.Host.Recognition;
 
 namespace ExcelCalibrationAddin.Host.Services
@@ -77,6 +78,24 @@ namespace ExcelCalibrationAddin.Host.Services
             var requirement = RequirementTextParser.Parse(anchor);
             var rawText = requirement.Text;
             var numberFormat = anchor.NumberFormat ?? string.Empty;
+            var raw = anchor.RawValueText?.Trim();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                double numeric;
+                if (raw.StartsWith("#", StringComparison.Ordinal) ||
+                    string.Equals(raw, "NaN", StringComparison.OrdinalIgnoreCase) ||
+                    raw.IndexOf("Infinity", StringComparison.OrdinalIgnoreCase) >= 0) return null;
+                if (double.TryParse(raw, NumberStyles.Float | NumberStyles.AllowThousands,
+                    CultureInfo.InvariantCulture, out numeric))
+                {
+                    if (double.IsNaN(numeric) || double.IsInfinity(numeric)) return null;
+                    // Use the stored limit rather than its rounded display. Keep
+                    // the percent scale expected by the requirement normalizer.
+                    var percentage = new NumberFormatInterpreter().Interpret(numberFormat).IsPercentage;
+                    rawText = (percentage ? numeric * 100d : numeric).ToString("G17", CultureInfo.InvariantCulture)
+                        + (percentage ? "%" : string.Empty);
+                }
+            }
             var unitSignals = string.Join(" ", contextTexts
                 .Concat(requirement.ContextSignals)
                 .Concat(CollectTemplateUnitSignals(rule))

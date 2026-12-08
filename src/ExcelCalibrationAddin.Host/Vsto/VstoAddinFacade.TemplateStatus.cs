@@ -14,23 +14,9 @@ namespace ExcelCalibrationAddin.Host.Vsto
 {
     public sealed partial class VstoAddinFacade
     {
-        private bool ShouldBlockFeatures(RecognitionAndDraftResult result)
+        private static bool ShouldBlockFeatures(RecognitionAndDraftResult result)
         {
-            if (IsDevelopmentBackend())
-            {
-                return HasInactiveLocalTemplate(result);
-            }
-
-            // Remote sync is an enhancement, not a prerequisite for local
-            // recognition and editing. Offline saves are queued for upload.
-            return HasFingerprintFailure(result) ||
-                HasInactiveLocalTemplate(result) ||
-                HasInactiveRemoteTemplate(result);
-        }
-
-        private static bool HasBackendFailure(RecognitionAndDraftResult result)
-        {
-            return !string.IsNullOrWhiteSpace(result?.Remote?.ErrorMessage);
+            return HasFingerprintFailure(result) || HasInactiveLocalTemplate(result);
         }
 
         private static bool HasFingerprintFailure(RecognitionAndDraftResult result)
@@ -44,50 +30,8 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 result.Local.Status != TemplateLifecycleStatus.Enabled;
         }
 
-        private static bool HasInactiveRemoteTemplate(RecognitionAndDraftResult result)
+        private static string BuildTemplateDetail(RecognitionAndDraftResult result)
         {
-            return result?.Remote?.Status.HasValue == true &&
-                result.Remote.Status.Value != TemplateLifecycleStatus.Enabled;
-        }
-
-        private bool IsDevelopmentBackend()
-        {
-            var baseUrl = _bootstrapper.Configuration?.Backend?.BaseUrl ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(baseUrl))
-            {
-                return false;
-            }
-
-            try
-            {
-                var uri = new Uri(baseUrl);
-                return string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(uri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(uri.Host, "::1", StringComparison.OrdinalIgnoreCase);
-            }
-            catch
-            {
-                return baseUrl.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    baseUrl.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0;
-            }
-        }
-
-        private static string BuildRemoteDetail(RecognitionAndDraftResult result)
-        {
-            if (!string.IsNullOrWhiteSpace(result.Remote.ErrorMessage))
-            {
-                return $"远端模板库不可用: {result.Remote.ErrorMessage}";
-            }
-
-            if (result.Remote.Found)
-            {
-                var status = result.Remote.Status.HasValue
-                    ? TranslateTemplateStatus(result.Remote.Status.Value)
-                    : "未知";
-                var name = string.IsNullOrWhiteSpace(result.Remote.TemplateName) ? "未命名模板" : result.Remote.TemplateName;
-                return $"命中远端模板 {name}, 分数 {result.Remote.MatchScore:F0}, 状态 {status}";
-            }
-
             if (result.Local != null)
             {
                 var detail = string.IsNullOrWhiteSpace(result.Local.TemplateName)
@@ -114,70 +58,47 @@ namespace ExcelCalibrationAddin.Host.Vsto
         }
         private static string ResolveTemplateId(RecognitionAndDraftResult result)
         {
-            if (!string.IsNullOrWhiteSpace(result.Remote.TemplateId))
-            {
-                return result.Remote.TemplateId;
-            }
-
-            return result.Local?.RemoteTemplateId ?? string.Empty;
+            return result.Local?.TemplateId ?? string.Empty;
         }
 
         private static string ResolveTemplateName(RecognitionAndDraftResult result)
         {
-            if (!string.IsNullOrWhiteSpace(result.Remote.TemplateName))
-            {
-                return result.Remote.TemplateName;
-            }
-
             return result.Local?.TemplateName ?? string.Empty;
         }
 
         private GenerationConfiguration ResolveAppliedGenerationConfiguration(ExcelCalibrationAddin.Core.Repositories.CachedTemplateRule localTemplate)
         {
-            var store = new ExcelCalibrationAddin.Core.Services.GenerationConfigurationStore();
-            return localTemplate?.GenerationConfiguration != null
-                ? store.Clone(localTemplate.GenerationConfiguration)
-                : store.Clone(_bootstrapper.Configuration?.Generation);
+            return ExcelCalibrationAddin.Core.Services.GenerationConfigurationResolver.Resolve(
+                _bootstrapper.Configuration?.Generation, localTemplate?.GenerationConfiguration).Configuration;
         }
 
         private GenerationConfiguration ResolveAppliedGenerationConfiguration(RecognitionAndDraftResult result)
         {
-            var store = new ExcelCalibrationAddin.Core.Services.GenerationConfigurationStore();
-            if (result?.Local?.GenerationConfiguration != null)
-            {
-                return store.Clone(result.Local.GenerationConfiguration);
-            }
-
-            if (result?.Remote?.GenerationConfiguration != null)
-            {
-                return store.Clone(result.Remote.GenerationConfiguration);
-            }
-
-            return store.Clone(_bootstrapper.Configuration?.Generation);
+            return ExcelCalibrationAddin.Core.Services.GenerationConfigurationResolver.Resolve(_bootstrapper.Configuration?.Generation,
+                result?.Local?.GenerationConfiguration).Configuration;
         }
 
         private static bool HasTemplateGenerationConfiguration(RecognitionAndDraftResult result)
         {
-            return result?.Local?.GenerationConfiguration != null ||
-                result?.Remote?.GenerationConfiguration != null;
+            return result?.Local?.GenerationConfiguration != null;
         }
 
         private static bool HasMatchedGenerationRules(RecognitionAndDraftResult result)
         {
-            if (result?.DraftRules == null ||
+            if (result?.ItemMatch?.Success != true || result?.DraftRules == null ||
                 result.DraftRules.Count == 0 ||
-                result.DraftRules.Any(rule => !string.IsNullOrWhiteSpace(rule?.RecognitionError)))
+                !result.DraftRules.Any(rule => rule?.IsEnabled == true && !MeasurementRuleSemantics.IsTextDescription(rule)) ||
+                result.DraftRules.Any(rule => rule != null &&
+                    !MeasurementRuleSemantics.IsTextDescription(rule) &&
+                    !string.IsNullOrWhiteSpace(rule.RecognitionError)))
             {
                 return false;
             }
 
-            return (result?.Local?.Rules != null &&
+            return result?.Local?.Rules != null &&
                     result.Local.Rules.Count > 0 &&
                     result.Local.Status == TemplateLifecycleStatus.Enabled &&
-                    result.Local.MatchScore >= 100) ||
-                (result?.Remote?.Rules != null &&
-                 result.Remote.Rules.Count > 0 &&
-                 (!result.Remote.Status.HasValue || result.Remote.Status.Value == TemplateLifecycleStatus.Enabled));
+                    result.Local.MatchScore >= 100;
         }
 
         private static string TranslateTemplateStatus(TemplateLifecycleStatus status)
@@ -193,20 +114,6 @@ namespace ExcelCalibrationAddin.Host.Vsto
             }
         }
 
-        private static string TranslateSyncStatus(TemplateSyncStatus status)
-        {
-            switch (status)
-            {
-                case TemplateSyncStatus.PendingUpload:
-                    return "待上传";
-                case TemplateSyncStatus.Conflict:
-                    return "冲突";
-                case TemplateSyncStatus.SyncFailed:
-                    return "同步失败";
-                default:
-                    return "已同步";
-            }
-        }
         private GenerationConfiguration ResolveCurrentGenerationConfiguration()
         {
             var store = new ExcelCalibrationAddin.Core.Services.GenerationConfigurationStore();

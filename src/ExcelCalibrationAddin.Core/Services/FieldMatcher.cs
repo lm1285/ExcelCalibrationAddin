@@ -62,11 +62,31 @@ namespace ExcelCalibrationAddin.Core.Services
                 // No child titles means each numbered top-level title is a
                 // calibration item. Do not replace them with keyword headings
                 // that happen to sit inside those sections.
-                return numberedFields;
+                return MarkAmbiguousTitles(numberedFields);
             }
 
             var unnumberedFields = BuildUnnumberedSectionFields(sheet);
-            return unnumberedFields.Count > 0 ? unnumberedFields : BuildHeaderFallbackFields(sheet);
+            return MarkAmbiguousTitles(unnumberedFields.Count > 0 ? unnumberedFields : BuildHeaderFallbackFields(sheet));
+        }
+
+        private static List<RecognizedField> MarkAmbiguousTitles(List<RecognizedField> fields)
+        {
+            var result = fields ?? new List<RecognizedField>();
+            foreach (var group in result.Where(field => field != null && !string.IsNullOrWhiteSpace(field.NormalizedTitle))
+                .GroupBy(field => field.NormalizedTitle, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() > 1))
+            {
+                foreach (var field in group)
+                {
+                    field.Status = RecognitionStatus.Ambiguous;
+                    field.Diagnostics = (field.Diagnostics ?? new List<string>()).ToList();
+                    field.Diagnostics.Add("同名校准项存在多个候选实例，需通过元素、通道、波长或局部表头确认");
+                    field.Reason = string.IsNullOrWhiteSpace(field.Reason)
+                        ? "同名校准项候选"
+                        : field.Reason + "；同名校准项候选";
+                }
+            }
+            return result;
         }
 
         public static bool IsNumberedSectionTitleText(string text)
@@ -178,6 +198,12 @@ namespace ExcelCalibrationAddin.Core.Services
             return new RecognizedField
             {
                 Alias = alias,
+                RawTitle = marker.Text,
+                NormalizedTitle = TemplateTextNormalizer.NormalizeTitle(alias),
+                TitlePath = TemplateTextNormalizer.BuildTitlePath(new[] { marker.Text }).ToList(),
+                ItemKind = TemplateTextNormalizer.SuggestItemKind(alias),
+                Confidence = Math.Min(1d, Math.Max(0d, ScoreSection(alias) / 100d)),
+                Status = RecognitionStatus.Confirmed,
                 Score = ScoreSection(alias),
                 Reason = $"{reasonPrefix}：{alias}",
                 Range = new CellRange
@@ -205,6 +231,12 @@ namespace ExcelCalibrationAddin.Core.Services
                 .Select((text, index) => new RecognizedField
                 {
                     Alias = text,
+                    RawTitle = text,
+                    NormalizedTitle = TemplateTextNormalizer.NormalizeTitle(text),
+                    TitlePath = TemplateTextNormalizer.BuildTitlePath(new[] { text }).ToList(),
+                    ItemKind = TemplateTextNormalizer.SuggestItemKind(text),
+                    Confidence = Math.Min(1d, Math.Max(0d, ScoreSection(text) / 100d)),
+                    Status = RecognitionStatus.Candidate,
                     Score = ScoreSection(text),
                     Reason = $"按表头识别：{text}",
                     Range = new CellRange

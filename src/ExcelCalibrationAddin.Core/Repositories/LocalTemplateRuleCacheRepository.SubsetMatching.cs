@@ -9,146 +9,137 @@ namespace ExcelCalibrationAddin.Core.Repositories
     {
         public CachedTemplateRule FindBestSubsetMatch(IReadOnlyList<MeasurementRule> currentRules)
         {
-            var current = ValidRules(currentRules);
-            if (current.Count == 0) return null;
-
-            var candidates = ListSavedTemplates()
-                .Where(IsEligibleTemplate)
-                .Select(template => new { Template = template, Saved = ValidRules(template.Rules) })
-                .Where(item => item.Saved.Count >= current.Count)
-                .Select(item => new { item.Template, item.Saved, Match = MatchSubset(current, item.Saved) })
-                .Where(item => item.Match.Matched)
-                .OrderBy(item => item.Saved.Count - current.Count)
-                .ThenByDescending(item => item.Match.Score)
-                .ThenByDescending(item => item.Template.UpdatedAt)
-                .ToList();
-
-            if (candidates.Count == 0) return null;
-            var best = candidates[0];
-            best.Template.MatchScore = 100;
-            best.Template.MatchReason = best.Saved.Count == current.Count
-                ? "ordered subset: equal rule count"
-                : "ordered subset: fewer extra rules";
-            return best.Template;
+            var match = MatchCurrentItems(currentRules);
+            return match.Success ? match.Template : null;
         }
 
-        private static List<MeasurementRule> ValidRules(IEnumerable<MeasurementRule> rules)
+        public TemplateItemMatchResult MatchCurrentItems(IReadOnlyList<MeasurementRule> currentRules)
         {
-            return (rules ?? Enumerable.Empty<MeasurementRule>())
-                .Where(rule => rule != null && !string.IsNullOrWhiteSpace(RuleName(rule)))
-                .ToList();
+            return MatchCurrentItems(template => TemplateItemMatcher.Match(template, currentRules));
         }
 
-        private static bool IsEligibleTemplate(CachedTemplateRule template)
+        public TemplateItemMatchResult MatchCurrentItems(Func<CachedTemplateRule, TemplateItemMatchResult> matchTemplate)
         {
-            return template != null && template.Status == TemplateLifecycleStatus.Enabled && !template.DeletedAt.HasValue;
-        }
-
-        private static (bool Matched, int Score) MatchSubset(IReadOnlyList<MeasurementRule> current, IReadOnlyList<MeasurementRule> saved)
-        {
-            var hasBlocks = current.Any(rule => rule.BlockOrdinal.HasValue) || saved.Any(rule => rule.BlockOrdinal.HasValue);
-            return hasBlocks ? MatchRepeatedBlocks(current, saved) : MatchOrderedRules(current, saved);
-        }
-
-        private static (bool Matched, int Score) MatchOrderedRules(IReadOnlyList<MeasurementRule> current, IReadOnlyList<MeasurementRule> saved)
-        {
-            var savedIndex = 0;
-            var score = 0;
-            foreach (var currentRule in current)
+            var results = ListSavedTemplates().Where(t => t != null && !t.DeletedAt.HasValue)
+                .Select(matchTemplate).ToList();
+            var matches = results.Where(r => r.Success && r.Template.Status == TemplateLifecycleStatus.Enabled).ToList();
+            if (matches.Count > 1)
+                return new TemplateItemMatchResult { Diagnostic = "存在多个可匹配模板，禁止自动选择：" +
+                    string.Join("、", matches.Select(r => r.Template.TemplateName + " v" + r.Template.Version)),
+                    CandidateNames = matches.Select(r => r.Template.TemplateName).ToList() };
+            if (matches.Count == 1)
             {
-                var found = -1;
-                for (var index = savedIndex; index < saved.Count; index++)
-                {
-                    if (!SameRule(currentRule, saved[index])) continue;
-                    found = index;
-                    break;
-                }
-                if (found < 0) return (false, 0);
-                score += 1 + (SameSheet(currentRule.TargetRange, saved[found].TargetRange) ? 2 : 0);
-                savedIndex = found + 1;
+                var match = matches[0];
+                if (results.Any(r => r.Success && r.Template.Status != TemplateLifecycleStatus.Enabled))
+                    return new TemplateItemMatchResult { Diagnostic = "同时命中停用或废止模板，请核对版本状态后重新识别。" };
+                match.Template.MatchScore = 100;
+                match.Template.MatchReason = match.Diagnostic;
+                return match;
             }
-            return (true, score);
+            return new TemplateItemMatchResult { Diagnostic = results.Count == 0 ? "本地没有可匹配模板。" :
+                string.Join(Environment.NewLine, results.Select(r => r.Template.TemplateName + "：" +
+                    (r.Success ? "模板已停用或废止，不能生成。" : r.Diagnostic))) };
         }
+    }
 
-        private static (bool Matched, int Score) MatchRepeatedBlocks(IReadOnlyList<MeasurementRule> current, IReadOnlyList<MeasurementRule> saved)
+    public sealed class TemplateItemMatchResult
+    {
+        public bool Success { get; set; }
+        public CachedTemplateRule Template { get; set; }
+        // Selected rules have the same order as current rules. Never rematch by name.
+        public List<MeasurementRule> SelectedRules { get; set; } = new List<MeasurementRule>();
+        public List<string> MissingItemKeys { get; set; } = new List<string>();
+        public List<string> CandidateNames { get; set; } = new List<string>();
+        public string Diagnostic { get; set; } = string.Empty;
+    }
+
+    public static class TemplateItemMatcher
+    {
+        public static TemplateItemMatchResult Match(CachedTemplateRule template, IReadOnlyList<MeasurementRule> current)
         {
-            if (current.Any(InvalidBlockRule) || saved.Any(InvalidBlockRule)) return (false, 0);
-            var currentBlocks = Blocks(current);
-            var savedBlocks = Blocks(saved);
-            if (currentBlocks.Count == 0 || currentBlocks.Count > savedBlocks.Count) return (false, 0);
-
-            if (currentBlocks.Any(block => block.Any(rule => string.IsNullOrWhiteSpace(rule.BlockItemStructureSignature))) ||
-                savedBlocks.Any(block => block.Any(rule => string.IsNullOrWhiteSpace(rule.BlockItemStructureSignature)))) return (false, 0);
-            var expectedPattern = currentBlocks[0].Select(rule => rule.BlockItemStructureSignature).ToArray();
-            if (currentBlocks.Any(block => !block.Select(rule => rule.BlockItemStructureSignature).SequenceEqual(expectedPattern, StringComparer.Ordinal))) return (false, 0);
-
-            for (var offset = 0; offset <= savedBlocks.Count - currentBlocks.Count; offset++)
+            var result = new TemplateItemMatchResult { Template = template };
+            var saved = template?.Rules;
+            if (current == null || current.Count == 0 || saved == null || saved.Count == 0)
+                return Fail(result, "没有可匹配的校准项。");
+            if (saved.Concat(current).Any(r => r?.MatchContract == null ||
+                (r.MatchContract.SchemaVersion != 1 && r.MatchContract.SchemaVersion != TemplateItemMatchContract.CurrentSchemaVersion) ||
+                !r.MatchContract.EvidenceComplete || string.IsNullOrWhiteSpace(r.MatchContract.ItemKey) || string.IsNullOrWhiteSpace(r.MatchContract.StructureHash)))
+                return Fail(result, "缺少完整匹配证据，请重新识别并发布模板。" + string.Join("；", current.Where(r => !string.IsNullOrWhiteSpace(r?.MatchContract?.Diagnostic)).Select(r => r.FieldAlias + "：" + r.MatchContract.Diagnostic)));
+            var savedText = saved.Where(IsTextRule).ToList();
+            var currentText = current.Where(IsTextRule).ToList();
+            var savedNumeric = saved.Where(rule => !IsTextRule(rule)).ToList();
+            var currentNumeric = current.Where(rule => !IsTextRule(rule)).ToList();
+            if (savedNumeric.GroupBy(r => r.MatchContract.ItemKey, StringComparer.Ordinal).Any(g => g.Count() != 1) ||
+                currentNumeric.GroupBy(r => r.MatchContract.ItemKey, StringComparer.Ordinal).Any(g => g.Count() != 1) ||
+                savedText.GroupBy(TextTitleKey, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() != 1) ||
+                currentText.GroupBy(TextTitleKey, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() != 1))
+                return Fail(result, "同名校准项实例身份不唯一，请补充分组或完整标题路径。");
+            var byKey = savedNumeric.ToDictionary(r => r.MatchContract.ItemKey, StringComparer.Ordinal);
+            var present = new HashSet<string>(current.Select(r => r.MatchContract.ItemKey), StringComparer.Ordinal);
+            var matchedSaved = new HashSet<MeasurementRule>();
+            foreach (var item in current)
             {
-                var score = 0;
-                var compatible = true;
-                int[] selectedPositions = null;
-                for (var blockIndex = 0; blockIndex < currentBlocks.Count; blockIndex++)
+                MeasurementRule source;
+                if (IsTextRule(item))
                 {
-                    var candidateBlock = savedBlocks[offset + blockIndex];
-                    var positions = new List<int>();
-                    var savedIndex = 0;
-                    foreach (var currentRule in currentBlocks[blockIndex])
-                    {
-                        var found = -1;
-                        for (var index = savedIndex; index < candidateBlock.Count; index++)
-                        {
-                            if (!string.Equals(currentRule.BlockItemStructureSignature,
-                                    candidateBlock[index].BlockItemStructureSignature, StringComparison.Ordinal)) continue;
-                            found = index;
-                            break;
-                        }
-                        if (found < 0)
-                        {
-                            compatible = false;
-                            break;
-                        }
-                        positions.Add(candidateBlock[found].BlockRuleOrdinal.Value);
-                        savedIndex = found + 1;
-                        score += 3;
-                    }
-                    if (!compatible) break;
-                    if (selectedPositions != null && !selectedPositions.SequenceEqual(positions))
-                    {
-                        compatible = false;
-                        break;
-                    }
-                    selectedPositions = positions.ToArray();
-                    score += 10;
+                    var candidates = savedText.Where(rule => string.Equals(TextTitleKey(rule), TextTitleKey(item), StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (candidates.Count == 0)
+                        return Fail(result, "当前文本说明项不在模板中：" + Name(item));
+                    source = candidates[0];
                 }
-                if (compatible) return (true, score);
+                else if (!byKey.TryGetValue(item.MatchContract.ItemKey, out source))
+                {
+                    return Fail(result, "当前校准项不在模板中：" + Name(item));
+                }
+
+                matchedSaved.Add(source);
+                if (IsTextRule(item))
+                {
+                    result.SelectedRules.Add(source);
+                    continue;
+                }
+                var dependencies = (source.MatchContract.RequiredItemKeys ?? new List<string>())
+                    .Concat(item.MatchContract.RequiredItemKeys ?? new List<string>()).Where(k => !present.Contains(k)).ToList();
+                if (dependencies.Count > 0) return Fail(result, "校准项依赖缺失：" + Name(item) + " → " + string.Join("、", dependencies));
+                if (!StructureMatches(source.MatchContract, item.MatchContract))
+                    return Fail(result, "校准项结构、公式或单位证据发生变化：" + Name(item));
+                result.SelectedRules.Add(source);
             }
-            return (false, 0);
+            var missing = saved.Where(r => !matchedSaved.Contains(r)).ToList();
+            result.MissingItemKeys = missing.Select(r => r.MatchContract.ItemKey).ToList();
+            result.Success = true;
+            result.Diagnostic = "唯一项目映射；本次项目：" + string.Join("、", current.Select(Name)) +
+                (missing.Count == 0 ? "；无缺项" : "；允许缺省：" + string.Join("、", missing.Select(Name))) +
+                "；模板版本 v" + template.Version;
+            return result;
         }
 
-        private static List<List<MeasurementRule>> Blocks(IReadOnlyList<MeasurementRule> rules)
+        private static bool StructureMatches(TemplateItemMatchContract saved, TemplateItemMatchContract current)
         {
-            return rules.GroupBy(rule => rule.BlockOrdinal.Value).OrderBy(group => group.Key).Select(group => group.OrderBy(rule => rule.BlockRuleOrdinal.Value).ToList()).ToList();
+            if (saved.SchemaVersion == current.SchemaVersion)
+                return string.Equals(saved.StructureHash, current.StructureHash, StringComparison.Ordinal);
+
+            return saved.SchemaVersion == 1 &&
+                current.LegacyStructureHashes?.Contains(saved.StructureHash, StringComparer.Ordinal) == true;
         }
 
-        private static bool InvalidBlockRule(MeasurementRule rule)
+        private static bool IsTextRule(MeasurementRule rule)
         {
-            return rule == null || !rule.BlockOrdinal.HasValue || !rule.BlockRuleOrdinal.HasValue;
+            return MeasurementRuleSemantics.IsTextDescription(rule);
         }
 
-        private static bool SameRule(MeasurementRule left, MeasurementRule right)
+        private static string TextTitleKey(MeasurementRule rule)
         {
-            return string.Equals(RuleName(left), RuleName(right), StringComparison.OrdinalIgnoreCase);
+            return MeasurementRuleSemantics.TextDescriptionTitleKey(Name(rule));
         }
 
-        private static string RuleName(MeasurementRule rule)
+        private static TemplateItemMatchResult Fail(TemplateItemMatchResult result, string message)
         {
-            return Normalize(rule?.FieldAlias ?? rule?.FieldName);
+            result.Success = false;
+            result.SelectedRules.Clear();
+            result.Diagnostic = message;
+            return result;
         }
-
-        private static bool SameSheet(CellRange left, CellRange right)
-        {
-            return left != null && right != null && string.Equals(left.SheetName, right.SheetName, StringComparison.OrdinalIgnoreCase);
-        }
-
+        private static string Name(MeasurementRule rule) => string.IsNullOrWhiteSpace(rule.FieldAlias) ? rule.FieldName : rule.FieldAlias;
     }
 }

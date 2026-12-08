@@ -57,6 +57,12 @@ namespace ExcelCalibrationAddin.Host.UseCases
             var cells = sheet.Cells.Where(cell => cell != null && cell.Row >= target.StartRow && cell.Row <= target.EndRow && cell.Column >= target.StartColumn && cell.Column <= target.EndColumn).ToList();
             var standardCells = ResolveStandardCells(snapshot, rule.StandardValueSource?.Range);
             var item = new TemplateSampleData { CalibrationItemName = ResolveName(rule), CalibrationItemKey = ResolveName(rule) };
+            var mappedPoints = CaptureMappedPoints(snapshot, rule, standardCells);
+            if (mappedPoints.Count > 0)
+            {
+                item.Points.AddRange(mappedPoints);
+                return item;
+            }
             foreach (var row in cells.GroupBy(cell => cell.Row).OrderBy(group => group.Key))
             {
                 var values = row.Select(ParseDouble).Where(value => value.HasValue).Select(value => value.Value).Take(30).ToList();
@@ -73,6 +79,55 @@ namespace ExcelCalibrationAddin.Host.UseCases
                 });
             }
             return item.Points.Count == 0 ? null : item;
+        }
+
+        private static List<SampleDataPoint> CaptureMappedPoints(
+            WorkbookSnapshot snapshot,
+            MeasurementRule rule,
+            IReadOnlyDictionary<int, double> standardCells)
+        {
+            var mappings = (rule?.RowMappings ?? new List<MeasurementRowMapping>())
+                .Where(mapping => mapping != null && mapping.MeasurementCells != null && mapping.MeasurementCells.Count > 0)
+                .ToList();
+            if (mappings.Count == 0) return new List<SampleDataPoint>();
+            var sheet = snapshot?.Sheets.FirstOrDefault(item => string.Equals(item.Name, rule.TargetRange?.SheetName, StringComparison.OrdinalIgnoreCase));
+            if (sheet == null) return new List<SampleDataPoint>();
+
+            var points = new List<SampleDataPoint>();
+            var groups = mappings.GroupBy(mapping =>
+            {
+                if (mapping.StandardValueOrdinal.HasValue) return "ordinal:" + mapping.StandardValueOrdinal.Value.ToString(CultureInfo.InvariantCulture);
+                return "row:" + mapping.Row.ToString(CultureInfo.InvariantCulture);
+            }, StringComparer.OrdinalIgnoreCase);
+            foreach (var group in groups.OrderBy(item => item.Min(mapping => mapping.Row)))
+            {
+                var addresses = group.SelectMany(mapping => mapping.MeasurementCells ?? new List<CellAddress>())
+                    .Where(address => address != null)
+                    .GroupBy(address => address.Row + ":" + address.Column, StringComparer.Ordinal)
+                    .Select(item => item.First())
+                    .OrderBy(address => address.Row).ThenBy(address => address.Column)
+                    .ToList();
+                var cells = addresses.Select(address => sheet.Cells.FirstOrDefault(cell => cell.Row == address.Row && cell.Column == address.Column))
+                    .Where(cell => cell != null)
+                    .ToList();
+                var values = cells.Select(ParseDouble).Where(value => value.HasValue).Select(value => value.Value).Take(30).ToList();
+                if (values.Count == 0) continue;
+                var first = cells.First();
+                var sourceRow = group.Min(mapping => mapping.Row);
+                var standard = standardCells != null && standardCells.TryGetValue(sourceRow, out var rowStandard)
+                    ? (double?)rowStandard
+                    : rule.FixedStandardValue;
+                points.Add(new SampleDataPoint
+                {
+                    PointIndex = points.Count + 1,
+                    SourceRow = sourceRow,
+                    SourceColumn = first.Column,
+                    StandardValue = standard,
+                    MeasurementValues = values,
+                    DecimalPlaces = cells.Select(ResolveDecimalPlaces).DefaultIfEmpty(0).Max()
+                });
+            }
+            return points;
         }
 
         private static Dictionary<int, double> ResolveStandardCells(WorkbookSnapshot snapshot, CellRange range)

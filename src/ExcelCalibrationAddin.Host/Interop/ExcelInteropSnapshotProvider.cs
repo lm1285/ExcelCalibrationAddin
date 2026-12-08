@@ -16,11 +16,13 @@ namespace ExcelCalibrationAddin.Host.Interop
         private readonly dynamic _workbook;
         private readonly string _requestedSheetName;
         private readonly bool _wasSavedAtCreation;
+        private readonly bool _calculateBeforeCapture;
 
-        public ExcelInteropSnapshotProvider(dynamic workbook, string requestedSheetName = null)
+        public ExcelInteropSnapshotProvider(dynamic workbook, string requestedSheetName = null, bool calculateBeforeCapture = true)
         {
             _workbook = workbook;
             _requestedSheetName = requestedSheetName ?? string.Empty;
+            _calculateBeforeCapture = calculateBeforeCapture;
             try
             {
                 _wasSavedAtCreation = SafeToBool(workbook?.Saved);
@@ -33,14 +35,14 @@ namespace ExcelCalibrationAddin.Host.Interop
 
         public WorkbookSnapshot Capture()
         {
-            EnsureCalculated();
+            if (_calculateBeforeCapture) EnsureCalculated();
 
             return CaptureCurrentSheet();
         }
 
         public WorkbookSnapshot CaptureFingerprint()
         {
-            EnsureCalculated();
+            if (_calculateBeforeCapture) EnsureCalculated();
             return CaptureCurrentSheet();
         }
 
@@ -60,7 +62,7 @@ namespace ExcelCalibrationAddin.Host.Interop
                 {
                     if (string.Equals(SafeToString(worksheet.Name), activeSheetName, StringComparison.OrdinalIgnoreCase))
                     {
-                        snapshot.Sheets.Add(CaptureSheet(worksheet));
+                        snapshot.Sheets.Add(CaptureSheet(worksheet, snapshot));
                         return snapshot;
                     }
                 }
@@ -68,7 +70,7 @@ namespace ExcelCalibrationAddin.Host.Interop
 
             foreach (var worksheet in _workbook.Worksheets)
             {
-                snapshot.Sheets.Add(CaptureSheet(worksheet));
+                snapshot.Sheets.Add(CaptureSheet(worksheet, snapshot));
             }
 
             return snapshot;
@@ -76,7 +78,7 @@ namespace ExcelCalibrationAddin.Host.Interop
 
         public WorkbookSnapshot Capture(IEnumerable<CellRange> ranges)
         {
-            EnsureCalculated();
+            if (_calculateBeforeCapture) EnsureCalculated();
 
             var snapshot = new WorkbookSnapshot
             {

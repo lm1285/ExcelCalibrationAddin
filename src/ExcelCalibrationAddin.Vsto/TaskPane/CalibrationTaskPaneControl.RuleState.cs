@@ -28,10 +28,20 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 			}
 			else
 			{
-				val2 = new MeasurementRule { IsEnabled = false };
+				val2 = new MeasurementRule
+				{
+					IsEnabled = false,
+					TemplateDefinition = val.SectionRange == null ? null : new TemplateFieldDefinition
+					{
+						ProjectName = val.ProjectName,
+						SectionRange = TaskPaneModelCloner.CloneRange(val.SectionRange)
+					}
+				};
 			}
 			val2.FieldName = (string.IsNullOrWhiteSpace(val.ProjectName) ? val2.FieldName : val.ProjectName);
 			val2.FieldAlias = (string.IsNullOrWhiteSpace(val.ProjectName) ? val2.FieldAlias : val.ProjectName);
+			val2.IsTextDescription = val.IsTextDescription;
+			val2.TextDescriptionOverride = val.TextDescriptionOverride;
 			val2.TargetRange = TaskPaneModelCloner.CloneRange(val.MeasurementValueRange) ?? val2.TargetRange;
 			val2.SetpointSource = TaskPaneModelCloner.BuildParameterSource(val2.SetpointSource, "设定值", val.SetpointValueRange);
 			val2.StandardValueSource = TaskPaneModelCloner.BuildParameterSource(val2.StandardValueSource, "标准值", val.StandardValueRange);
@@ -118,6 +128,15 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		}
 		TemplateRegionMapping val = _currentMappings[rowIndex];
 		if (!_isBinding) _hasUnsavedChanges = true;
+		if (!_isBinding && GetRule(rowIndex) is MeasurementRule editedRule)
+		{
+			_hasUnsavedRangeChanges = true;
+			if (columnName == "Section" && !val.ManualRangeFields.Contains(columnName))
+				val.ManualSectionAnchor = TaskPaneModelCloner.CloneRange(val.SectionRange);
+			if (!val.ManualRangeFields.Contains(columnName)) val.ManualRangeFields.Add(columnName);
+			editedRule.ManualRangeFields = val.ManualRangeFields.ToList();
+			editedRule.ManualSectionAnchor = TaskPaneModelCloner.CloneRange(val.ManualSectionAnchor);
+		}
 		CellRange val2 = TaskPaneModelCloner.CloneRange(range);
 		int additionalIndex;
 		string additionalKind;

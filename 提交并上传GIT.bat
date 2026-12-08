@@ -5,6 +5,7 @@ if /i not "%~1"=="__RUN" (
 )
 shift
 setlocal
+set "EXIT_CODE=0"
 title Excel加载项 - 提交并上传GIT
 set "PULL_ATTEMPT=0"
 
@@ -44,33 +45,32 @@ powershell -NoProfile -Command "Start-Sleep -Seconds 5"
 goto pull_retry
 
 :pull_failed
-if errorlevel 1 (
-  echo.
-  echo Git pull failed. Please resolve the message above before uploading.
-  echo If the message says it cannot connect to github.com:443, check your network,
-  echo VPN/proxy settings, firewall, or GitHub access, then run this script again.
-  goto :failed
-)
+echo.
+echo Git pull failed. Please resolve the message above before uploading.
+echo If the message says it cannot connect to github.com:443, check your network,
+echo VPN/proxy settings, firewall, or GitHub access, then run this script again.
+goto :failed
 
 :pull_complete
-
-"%GIT_EXE%" -c safe.directory=* status --porcelain > "%TEMP%\excel_addin_git_status.txt"
-for %%A in ("%TEMP%\excel_addin_git_status.txt") do set STATUS_SIZE=%%~zA
-del "%TEMP%\excel_addin_git_status.txt" >nul 2>nul
-
-if "%STATUS_SIZE%"=="0" (
-  echo.
-  echo No local changes to commit.
-  goto :done
-)
-
 echo.
 echo Staging local changes...
-"%GIT_EXE%" -c safe.directory=* add .
+"%GIT_EXE%" -c safe.directory=* add --all
 if errorlevel 1 (
   echo.
   echo Git add failed.
   goto :failed
+)
+
+"%GIT_EXE%" -c safe.directory=* diff --cached --quiet --exit-code
+if errorlevel 2 (
+  echo.
+  echo Failed to inspect staged changes.
+  goto :failed
+)
+if not errorlevel 1 (
+  echo.
+  echo No local changes to commit. Checking for commits to upload...
+  goto :push
 )
 
 for /f %%A in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd_HH-mm-ss"') do set SYNC_TIME=%%A
@@ -85,6 +85,7 @@ if errorlevel 1 (
   goto :failed
 )
 
+:push
 echo.
 echo Pushing changes to GitHub...
 "%GIT_EXE%" -c safe.directory=* push
@@ -99,10 +100,11 @@ echo Local changes have been committed and uploaded.
 goto :done
 
 :failed
+set "EXIT_CODE=1"
 echo.
 echo Script finished with errors. Press any key to close.
 
 :done
-pause
+if /i not "%~1"=="__NO_PAUSE" pause
 
-endlocal
+endlocal & exit /b %EXIT_CODE%

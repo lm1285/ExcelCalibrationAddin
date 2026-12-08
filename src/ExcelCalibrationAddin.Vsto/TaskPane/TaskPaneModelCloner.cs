@@ -13,6 +13,10 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
                 .Select(item => new TemplateRegionMapping
                 {
                     ProjectName = item.ProjectName,
+                    ManualRangeFields = item.ManualRangeFields?.ToList() ?? new List<string>(),
+                    ManualSectionAnchor = CloneRange(item.ManualSectionAnchor),
+                    IsTextDescription = item.IsTextDescription,
+                    TextDescriptionOverride = item.TextDescriptionOverride,
                     SectionRange = CloneRange(item.SectionRange),
                     SetpointValueRange = CloneRange(item.SetpointValueRange),
                     StandardValueRange = CloneRange(item.StandardValueRange),
@@ -23,6 +27,11 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
                     UncertaintyRange = CloneRange(item.UncertaintyRange),
                     RangeValueRange = CloneRange(item.RangeValueRange),
                     ResultRange = CloneRange(item.ResultRange),
+                    CurveStandardSeriesRange = CloneRange(item.CurveStandardSeriesRange),
+                    CurveMeasurementSeriesRange = CloneRange(item.CurveMeasurementSeriesRange),
+                    CurveSlopeRange = CloneRange(item.CurveSlopeRange),
+                    CurveInterceptRange = CloneRange(item.CurveInterceptRange),
+                    CurveCorrelationRange = CloneRange(item.CurveCorrelationRange),
                     AdditionalJudgementConstraints = MeasurementRuleCloner.CloneJudgementConstraints(item.AdditionalJudgementConstraints),
                     Notes = item.Notes,
                     BlockOrdinal = item.BlockOrdinal,

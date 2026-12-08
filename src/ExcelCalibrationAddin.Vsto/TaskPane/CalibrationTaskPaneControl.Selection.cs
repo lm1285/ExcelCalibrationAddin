@@ -61,6 +61,34 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
 		NotifyGenerationStateChanged();
 	}
 
+	private void CalibrationItemTextDescription_CheckedChanged(object sender, EventArgs e)
+	{
+		if (!(sender is CheckBox toggle) || !(toggle.Tag is int) || _isBinding)
+		{
+			return;
+		}
+
+		int rowIndex = (int)toggle.Tag;
+		MeasurementRule rule = GetRule(rowIndex);
+		if (rule == null || rowIndex < 0 || rowIndex >= _currentMappings.Count)
+		{
+			return;
+		}
+
+		rule.IsTextDescription = toggle.Checked;
+		rule.TextDescriptionOverride = toggle.Checked;
+		_currentMappings[rowIndex].IsTextDescription = toggle.Checked;
+		_currentMappings[rowIndex].TextDescriptionOverride = toggle.Checked;
+		if (toggle.Checked)
+		{
+			// Text descriptions never receive generated measurement values.
+			rule.IsEnabled = false;
+		}
+		_hasUnsavedChanges = true;
+		NotifyGenerationStateChanged();
+		BindMappings();
+	}
+
 	private void DeleteSelectedCalibrationItemsButton_Click(object sender, EventArgs e)
 	{
 		if (_featuresBlocked || _selectedCalibrationRows.Count == 0)

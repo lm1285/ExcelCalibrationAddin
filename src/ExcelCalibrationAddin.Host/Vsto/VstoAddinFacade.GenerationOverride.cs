@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -58,6 +58,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
                     }
 
                     rule.FormatRule.DecimalPlaces = generationOverride.DecimalPlaces;
+                    rule.FormatRule.DecimalPlacesExplicitlyConfigured = true;
                 }
             }
 
@@ -73,6 +74,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
 
             return new MeasurementRule
             {
+                MatchContract = TemplateItemMatchContract.Clone(rule.MatchContract),
                 FieldName = rule.FieldName,
                 FieldAlias = rule.FieldAlias,
                 BlockOrdinal = rule.BlockOrdinal,
@@ -81,11 +83,14 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 BlockStructureSignature = rule.BlockStructureSignature,
                 BlockItemStructureSignature = rule.BlockItemStructureSignature,
                 TargetRange = CloneRange(rule.TargetRange),
+                ManualRangeFields = rule.ManualRangeFields?.ToList() ?? new List<string>(),
+                ManualSectionAnchor = CloneRange(rule.ManualSectionAnchor),
                 ErrorType = rule.ErrorType,
                 FillMode = rule.FillMode,
                 DistributionMode = rule.DistributionMode,
                 FormatRule = CloneFormatRule(rule.FormatRule),
                 SetpointSource = CloneParameterSource(rule.SetpointSource),
+                TwoInputOperation = rule.TwoInputOperation,
                 StandardValueSource = CloneParameterSource(rule.StandardValueSource),
                 AverageSource = CloneParameterSource(rule.AverageSource),
                 ErrorSource = CloneParameterSource(rule.ErrorSource),
@@ -106,11 +111,27 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 RowMappings = CloneRowMappings(rule.RowMappings),
                 GroupSize = rule.GroupSize,
                 IsEnabled = rule.IsEnabled,
+                IsTextDescription = rule.IsTextDescription,
+                TextDescriptionOverride = rule.TextDescriptionOverride,
                 PositiveDirectionOnly = rule.PositiveDirectionOnly,
                 NegativeDirectionOnly = rule.NegativeDirectionOnly,
                 GenerationCoefficientOverride = CloneCoefficientOverride(rule.GenerationCoefficientOverride),
+                GenerationSettings = GenerationConfigurationPatch.Clone(rule.GenerationSettings),
                 ErrorFormula = CloneErrorFormula(rule.ErrorFormula),
                 AdditionalJudgementConstraints = CloneJudgementConstraints(rule.AdditionalJudgementConstraints),
+                CrossItemRelations = (rule.CrossItemRelations ?? new List<CrossItemRelationDefinition>())
+                    .Where(item => item != null)
+                    .Select(item => new CrossItemRelationDefinition
+                    {
+                        SourceItemKey = item.SourceItemKey,
+                        TargetItemKey = item.TargetItemKey,
+                        Kind = item.Kind,
+                        Coefficient = item.Coefficient,
+                        MinimumDifference = item.MinimumDifference,
+                        MaximumDifference = item.MaximumDifference,
+                        Enabled = item.Enabled,
+                        Unit = item.Unit
+                    }).ToList(),
                 RecognitionError = rule.RecognitionError,
                 TemplateDefinition = TemplateDefinitionCloner.Clone(rule.TemplateDefinition)
             };
@@ -129,7 +150,8 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 IsScientificNotation = rule.IsScientificNotation,
                 IsPercentage = rule.IsPercentage,
                 UnitSuffix = rule.UnitSuffix,
-                RawNumberFormat = rule.RawNumberFormat
+                RawNumberFormat = rule.RawNumberFormat,
+                DecimalPlacesExplicitlyConfigured = rule.DecimalPlacesExplicitlyConfigured
             };
         }
 
@@ -204,7 +226,16 @@ namespace ExcelCalibrationAddin.Host.Vsto
                     AdditionalJudgementConstraints = CloneJudgementConstraints(item.AdditionalJudgementConstraints),
                     IsComplete = item.IsComplete,
                     StatusMessage = item.StatusMessage,
-                    RecognitionError = item.RecognitionError
+                    RecognitionError = item.RecognitionError,
+                    Column = item.Column,
+                    Axis = item.Axis,
+                    MeasurementPointId = item.MeasurementPointId,
+                    MeasurementGroupId = item.MeasurementGroupId,
+                    InstanceKey = item.InstanceKey,
+                    StandardValueCells = CloneCellAddresses(item.StandardValueCells),
+                    AverageCells = CloneCellAddresses(item.AverageCells),
+                    ErrorCells = CloneCellAddresses(item.ErrorCells),
+                    TechnicalRequirementCells = CloneCellAddresses(item.TechnicalRequirementCells)
                 })
                 .ToList();
         }

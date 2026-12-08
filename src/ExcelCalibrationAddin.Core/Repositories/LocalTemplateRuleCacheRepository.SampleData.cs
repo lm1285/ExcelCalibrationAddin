@@ -22,7 +22,7 @@ namespace ExcelCalibrationAddin.Core.Repositories
                 using (var command = connection.CreateCommand())
                 {
                     command.Transaction = transaction;
-                    command.CommandText = "INSERT INTO SampleDataVersion(TemplateFingerprint,CreatedAt,Remark,SyncStatus) VALUES(@fp,@at,@remark,0); SELECT last_insert_rowid();";
+                    command.CommandText = "INSERT INTO SampleDataVersion(TemplateFingerprint,CreatedAt,Remark) VALUES(@fp,@at,@remark); SELECT last_insert_rowid();";
                     command.Parameters.AddWithValue("@fp", templateFingerprint);
                     command.Parameters.AddWithValue("@at", now.ToString("o"));
                     command.Parameters.AddWithValue("@remark", remark ?? string.Empty);
@@ -70,10 +70,10 @@ VALUES(@item,@index,@row,@column,@standard,@values,@decimals);";
             using (var connection = OpenConnection())
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = "SELECT Id,TemplateFingerprint,CreatedAt,Remark,SyncStatus FROM SampleDataVersion WHERE TemplateFingerprint=@fp ORDER BY CreatedAt DESC;";
+                command.CommandText = "SELECT Id,TemplateFingerprint,CreatedAt,Remark FROM SampleDataVersion WHERE TemplateFingerprint=@fp ORDER BY CreatedAt DESC;";
                 command.Parameters.AddWithValue("@fp", templateFingerprint ?? string.Empty);
                 using (var reader = command.ExecuteReader())
-                    while (reader.Read()) result.Add(new SampleDataVersion { Id = Convert.ToInt64(reader[0]), TemplateFingerprint = Convert.ToString(reader[1]), CreatedAt = ParseDate(reader[2]), Remark = Convert.ToString(reader[3]), SyncStatus = Convert.ToInt32(reader[4]) });
+                    while (reader.Read()) result.Add(new SampleDataVersion { Id = Convert.ToInt64(reader[0]), TemplateFingerprint = Convert.ToString(reader[1]), CreatedAt = ParseDate(reader[2]), Remark = Convert.ToString(reader[3]) });
             }
             foreach (var version in result) LoadSampleItems(version);
             return result;
@@ -85,7 +85,7 @@ VALUES(@item,@index,@row,@column,@standard,@values,@decimals);";
             using (var connection = OpenConnection())
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = "SELECT Id,TemplateFingerprint,CreatedAt,Remark,SyncStatus FROM SampleDataVersion WHERE Id=@id LIMIT 1;";
+                command.CommandText = "SELECT Id,TemplateFingerprint,CreatedAt,Remark FROM SampleDataVersion WHERE Id=@id LIMIT 1;";
                 command.Parameters.AddWithValue("@id", versionId);
                 using (var reader = command.ExecuteReader())
                 {
@@ -96,8 +96,7 @@ VALUES(@item,@index,@row,@column,@standard,@values,@decimals);";
                             Id = Convert.ToInt64(reader[0]),
                             TemplateFingerprint = Convert.ToString(reader[1]),
                             CreatedAt = ParseDate(reader[2]),
-                            Remark = Convert.ToString(reader[3]),
-                            SyncStatus = Convert.ToInt32(reader[4])
+                            Remark = Convert.ToString(reader[3])
                         };
                     }
                 }

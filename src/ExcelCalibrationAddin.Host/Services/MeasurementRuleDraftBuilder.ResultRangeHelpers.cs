@@ -148,6 +148,10 @@ namespace ExcelCalibrationAddin.Host.Services
             {
                 aliases.Add("\u91CD\u590D\u6027");
             }
+            if (IsAverageAsErrorProject(projectName))
+            {
+                aliases.Add("\u54CD\u5E94\u65F6\u95F4");
+            }
             if (normalized.IndexOf("\u7A33\u5B9A\u6027", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 aliases.Add("\u7A33\u5B9A\u6027");

@@ -12,7 +12,7 @@ namespace ExcelCalibrationAddin.Host.Services
     internal static partial class TemplateFormulaParser
     {
         private static readonly Regex ReferenceRegex = new Regex(
-            @"(?:(?:'(?<quotedSheet>[^']+)'|(?<sheet>[A-Za-z0-9_一-鿿]+))!)?(?<start>\$?[A-Z]{1,3}\$?\d+)(?::(?<end>\$?[A-Z]{1,3}\$?\d+))?",
+            @"(?<![A-Za-z0-9_.])(?:(?:'(?<quotedSheet>(?:[^']|'')+)'|(?<sheet>[A-Za-z0-9_一-鿿]+))!)?(?<start>\$?[A-Z]{1,3}\$?\d+)(?::(?<end>\$?[A-Z]{1,3}\$?\d+))?(?![A-Za-z0-9_(])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NumberRegex = new Regex(
             @"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?",
@@ -52,12 +52,15 @@ namespace ExcelCalibrationAddin.Host.Services
                     0);
             }
 
-            definition.IsFullyParsed = !definition.IsConditional ||
-                (definition.Branches.Count >= 2 && definition.Branches.All(HasResolvedBranchValue));
+            string syntaxDiagnostic;
+            definition.IsFullyParsed = HasSupportedSyntax(formulaCell.Formula, out syntaxDiagnostic) &&
+                (!definition.IsConditional || (definition.Branches.Count >= 2 && definition.Branches.All(HasResolvedBranchValue)));
+            definition.Capabilities = new FormulaCapabilityInspector().Inspect(
+                new WorkbookSnapshot { Sheets = sheet == null ? new List<SheetSnapshot>() : new List<SheetSnapshot> { sheet } }, sheet?.Name, formulaCell);
             return definition;
         }
 
-        private static List<TemplateFormulaReference> ExtractReferences(
+        internal static List<TemplateFormulaReference> ExtractReferences(
             string formula,
             string fallbackSheetName,
             IReadOnlyDictionary<TemplateRegionRole, CellRange> roleRanges)
@@ -88,7 +91,7 @@ namespace ExcelCalibrationAddin.Host.Services
             }
 
             var sheetName = match.Groups["quotedSheet"].Success
-                ? match.Groups["quotedSheet"].Value
+                ? match.Groups["quotedSheet"].Value.Replace("''", "'")
                 : match.Groups["sheet"].Success
                     ? match.Groups["sheet"].Value
                     : fallbackSheetName ?? string.Empty;

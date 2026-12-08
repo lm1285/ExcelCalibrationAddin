@@ -17,7 +17,7 @@ using Newtonsoft.Json;
 
 namespace ExcelCalibrationAddin.Host.Vsto
 {
-    public sealed partial class VstoAddinFacade : IDisposable
+    public sealed partial class VstoAddinFacade
     {
         private readonly PluginBootstrapper _bootstrapper;
         private long? _activeSampleVersionId;
@@ -28,26 +28,20 @@ namespace ExcelCalibrationAddin.Host.Vsto
             _bootstrapper = new PluginBootstrapper(configuration);
         }
 
-        public void Dispose()
-        {
-            _bootstrapper.Dispose();
-        }
-
-        public async Task<TaskPaneState> RecognizeAsync(dynamic workbook, Action<int, string> progressReporter = null)
+        public TaskPaneState Recognize(dynamic workbook, Action<int, string> progressReporter = null)
         {
             RecognitionProgress.SetReporter(progressReporter);
 
             try
             {
-                Trace.WriteLine($"[Host] RecognizeAsync enter. Workbook={workbook?.Name}");
-                AddinWorkflowController controller = CreateController(workbook);
-                RecognitionAndDraftResult result = await controller.RecognizeAsync();
+                Trace.WriteLine($"[Host] Recognize enter. Workbook={workbook?.Name}");
+                AddinWorkflowController controller = CreateController(workbook, null, false);
+                RecognitionAndDraftResult result = controller.RecognizeLocal();
                 var mappings = result.Mappings;
 
                 Trace.WriteLine(
-                    $"[Host] RecognizeAsync exit. " +
+                    $"[Host] Recognize exit. " +
                     $"Fields={result.Recognition.RecognizedFields.Count}, " +
-                    $"RemoteFound={result.Remote.Found}, MatchScore={result.Remote.MatchScore:F0}, " +
                     $"Mappings={mappings.Count}");
 
                 var state = BuildTaskPaneState(
@@ -83,15 +77,15 @@ namespace ExcelCalibrationAddin.Host.Vsto
             }
         }
 
-        public async Task<TaskPaneState> RecognizeDraftAsync(dynamic workbook, Action<int, string> progressReporter = null)
+        public TaskPaneState RecognizeDraft(dynamic workbook, Action<int, string> progressReporter = null)
         {
             RecognitionProgress.SetReporter(progressReporter);
 
             try
             {
-                Trace.WriteLine($"[Host] RecognizeDraftAsync enter. Workbook={workbook?.Name}");
-                var controller = CreateController(workbook);
-                var result = await controller.RecognizeDraftAsync();
+                Trace.WriteLine($"[Host] RecognizeDraft enter. Workbook={workbook?.Name}");
+                var controller = CreateController(workbook, null, false);
+                var result = controller.RecognizeLocal(forceDraftRules: true);
                 var state = BuildTaskPaneState(
                     result,
                     result.DraftRules,
@@ -99,7 +93,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
                     ResolveCurrentGenerationConfiguration(),
                     false);
                 Trace.WriteLine(
-                    $"[Host] RecognizeDraftAsync exit. Workbook={state.WorkbookName}, " +
+                    $"[Host] RecognizeDraft exit. Workbook={state.WorkbookName}, " +
                     $"Rules={state.DraftRules?.Count ?? 0}, Mappings={state.MappingItems?.Count ?? 0}");
                 return state;
             }
@@ -119,7 +113,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
             try
             {
                 Trace.WriteLine($"[Host] GenerateFromTemplateLibrary enter. Workbook={workbook?.Name}");
-                var controller = CreateController(workbook);
+                var controller = CreateController(workbook, null, false);
                 var recognition = controller.RecognizeLocal();
                 if (!HasMatchedGenerationRules(recognition))
                 {
@@ -129,7 +123,8 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 var appliedConfiguration = ResolveAppliedGenerationConfiguration(recognition);
                 var rulesToWrite = ApplyGenerationOverride(recognition.DraftRules, generationOverride);
                 ConfigureActiveSampleData(controller, recognition.Recognition?.Fingerprint?.ExactFingerprint);
-                var writeResult = controller.WriteResolved(rulesToWrite, appliedConfiguration);
+                var writeResult = WriteRules(workbook, rulesToWrite, appliedConfiguration,
+                    recognition.Recognition?.Fingerprint?.ExactFingerprint);
                 var state = BuildTaskPaneState(
                     recognition,
                     rulesToWrite,
@@ -145,7 +140,10 @@ namespace ExcelCalibrationAddin.Host.Vsto
             }
         }
 
-        public Task<TaskPaneState> MatchTemplateLibraryAsync(dynamic workbook, Action<int, string> progressReporter = null)
+        public Task<TaskPaneState> MatchTemplateLibraryAsync(
+            dynamic workbook,
+            Action<int, string> progressReporter = null,
+            IReadOnlyDictionary<string, bool> textDescriptionOverrides = null)
         {
             RecognitionProgress.SetReporter(progressReporter);
 
@@ -155,8 +153,8 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 TaskPaneState fallbackState = null;
                 foreach (var sheetName in ResolveAutomaticMatchSheetNames(workbook))
                 {
-                    var controller = CreateController(workbook, sheetName);
-                    var recognition = controller.RecognizeLocal();
+                    var controller = CreateController(workbook, sheetName, false);
+                    var recognition = controller.RecognizeLocal(textDescriptionOverrides);
                     var canGenerate = HasMatchedGenerationRules(recognition);
                     var state = BuildTaskPaneState(
                         recognition,
@@ -239,19 +237,66 @@ namespace ExcelCalibrationAddin.Host.Vsto
             string templateFingerprint = null)
         {
             Trace.WriteLine($"[Host] WriteRules enter. Workbook={workbook?.Name}, Rules={rules?.Count ?? 0}");
-            var controller = CreateController(workbook);
-            ConfigureActiveSampleData(controller, templateFingerprint);
-            GenerationWriteResult result;
-            if (generationConfiguration == null)
+            var sheets = (rules ?? new List<MeasurementRule>()).Select(rule => rule?.TargetRange?.SheetName)
+                .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (sheets.Count != 1)
+                throw new TemplateMatchValidationException("写入前无法确定唯一目标工作表，请重新匹配。");
+            AddinWorkflowController controller = CreateController(workbook, sheets[0], false);
+            RecognitionAndDraftResult recognition;
+            try { recognition = controller.RecognizeLocal(BuildTextDescriptionOverrides(rules)); }
+            catch (Exception exception)
             {
-                result = controller.Write(rules);
+                throw new TemplateMatchValidationException("写入前重新识别失败：" + exception.Message, exception);
             }
-            else
+            var verifiedRules = TemplateGenerationWriteGuard.ValidateAndRebase(recognition, rules);
+            ConfigureActiveSampleData(controller, recognition.Recognition?.Fingerprint?.ExactFingerprint);
+            var enabledRules = verifiedRules.Where(rule => rule.IsEnabled && !MeasurementRuleSemantics.IsTextDescription(rule)).ToList();
+            var provider = new ExcelInteropSnapshotProvider(workbook, sheets[0], false);
+            var ranges = MeasurementRuleSnapshotRangeCollector.Collect(enabledRules);
+            var calculationSnapshot = provider.Capture(ranges);
+            TemplateMatchEvidenceBuilder.CompleteDependencies(calculationSnapshot, provider);
+            var calculation = new ExcelGenerationCalculation(calculationSnapshot);
+            calculation.Calculate(workbook, false);
+
+            var verificationStarted = false;
+            GenerationWriteResult result;
+            try
             {
-                result = controller.Write(rules, generationConfiguration);
+                result = controller.Write(verifiedRules, generationConfiguration ?? ResolveAppliedGenerationConfiguration(recognition), () =>
+                {
+                    verificationStarted = true;
+                    calculation.Calculate(workbook, true);
+                    new FormulaResultVerifier().Verify(provider.Capture(ranges), enabledRules);
+                    GenerationAuditSession.Current?.SetStatus("ExcelVerified");
+                });
+            }
+            catch (Exception error) when (verificationStarted && !(error is GenerationRecoveryException))
+            {
+                try { calculation.Calculate(workbook, false); }
+                catch (Exception recoveryError)
+                {
+                    throw new GenerationRecoveryException(new[] { "恢复试算前的公式结果：" + recoveryError.Message });
+                }
+                throw;
             }
             Trace.WriteLine("[Host] WriteRules exit.");
             return result;
+        }
+
+        private static IReadOnlyDictionary<string, bool> BuildTextDescriptionOverrides(
+            IReadOnlyList<MeasurementRule> rules)
+        {
+            return (rules ?? new List<MeasurementRule>())
+                .Where(rule => rule != null && rule.TextDescriptionOverride.HasValue)
+                .Select(rule => new
+                {
+                    Key = MeasurementRuleSemantics.TextDescriptionTitleKey(
+                        string.IsNullOrWhiteSpace(rule.FieldAlias) ? rule.FieldName : rule.FieldAlias),
+                    Value = rule.TextDescriptionOverride.Value
+                })
+                .Where(item => !string.IsNullOrWhiteSpace(item.Key))
+                .GroupBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.Last().Value, StringComparer.OrdinalIgnoreCase);
         }
 
         public SampleDataCaptureResult SaveSampleData(dynamic workbook, string templateFingerprint, IReadOnlyList<MeasurementRule> rules, ISet<string> selectedNames = null)
@@ -326,9 +371,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
             string templateFingerprint = null)
         {
             Trace.WriteLine($"[Host] WritePreResolvedRules enter. Workbook={workbook?.Name}, Rules={rules?.Count ?? 0}");
-            var controller = CreateController(workbook);
-            ConfigureActiveSampleData(controller, templateFingerprint);
-            var result = controller.WritePreResolved(rules, generationConfiguration ?? ResolveCurrentGenerationConfiguration());
+            var result = WriteRules(workbook, rules, generationConfiguration, templateFingerprint);
             Trace.WriteLine("[Host] WritePreResolvedRules exit.");
             return result;
         }
@@ -336,9 +379,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
         public void VerifyFormulaResults(dynamic workbook, IReadOnlyList<MeasurementRule> rules)
         {
             var formulaRules = (rules ?? new List<MeasurementRule>())
-                .Where(rule => rule?.ErrorSource?.Range != null &&
-                               (rule.ErrorFormula?.HasFormula == true ||
-                                GenerationRuleValidator.IsRepeatabilityRule(rule)))
+                .Where(rule => rule?.IsEnabled == true)
                 .ToList();
             if (formulaRules.Count == 0)
             {
@@ -346,7 +387,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
             }
 
             var verificationRanges = MeasurementRuleSnapshotRangeCollector.Collect(formulaRules);
-            var snapshot = new ExcelInteropSnapshotProvider(workbook).Capture(verificationRanges);
+            var snapshot = new ExcelInteropSnapshotProvider(workbook, calculateBeforeCapture: false).Capture(verificationRanges);
             new FormulaResultVerifier().Verify(snapshot, formulaRules);
         }
 
@@ -357,7 +398,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
             GenerationConfiguration generationConfiguration = null,
             bool createNew = false,
             TemplateDirectoryMetadata directoryMetadata = null,
-            string targetRemoteTemplateId = null)
+            string targetTemplateId = null)
         {
             Trace.WriteLine($"[Host] SaveTemplate enter. Name={templateName}, Rules={rules?.Count ?? 0}");
             return _bootstrapper.TemplateSaveService.Save(
@@ -367,27 +408,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 generationConfiguration,
                 createNew,
                 directoryMetadata,
-                targetRemoteTemplateId);
-        }
-
-        public Task<TemplateSaveResult> SaveTemplateAsync(
-            string templateName,
-            TemplateFingerprint fingerprint,
-            IReadOnlyList<MeasurementRule> rules,
-            GenerationConfiguration generationConfiguration = null,
-            bool createNew = false,
-            TemplateDirectoryMetadata directoryMetadata = null,
-            string targetRemoteTemplateId = null)
-        {
-            Trace.WriteLine($"[Host] SaveTemplateAsync enter. Name={templateName}, Rules={rules?.Count ?? 0}");
-            return _bootstrapper.TemplateSaveService.SaveAsync(
-                templateName,
-                fingerprint,
-                rules,
-                generationConfiguration,
-                createNew,
-                directoryMetadata,
-                targetRemoteTemplateId);
+                targetTemplateId);
         }
 
         public IReadOnlyList<SavedTemplateInfo> ListSavedTemplates()
@@ -395,26 +416,25 @@ namespace ExcelCalibrationAddin.Host.Vsto
             return _bootstrapper.LocalTemplateRuleCacheRepository.ListSavedTemplates()
                 .Select(item => new SavedTemplateInfo
                 {
-                    RemoteTemplateId = item.RemoteTemplateId,
+                    TemplateId = item.TemplateId,
                     TemplateName = item.TemplateName,
                     DirectoryMetadata = item.DirectoryMetadata,
                     ExactFingerprint = item.ExactFingerprint,
                     RuleCount = item.Rules?.Count ?? 0,
+                    Version = item.Version,
+                    DeletedAt = item.DeletedAt,
                     UpdatedAt = item.UpdatedAt,
                     Status = item.Status,
-                    LocalSyncStatus = item.LocalSyncStatus,
-                    SyncError = item.SyncError,
-                    HasRemoteConflict = item.HasRemoteConflict,
                     HasGenerationConfigurationOverride = item.GenerationConfiguration != null
                 })
                 .ToList();
         }
 
-        public TaskPaneState BuildSavedTemplateEditorState(string exactFingerprint, string remoteTemplateId = null)
+        public TaskPaneState BuildSavedTemplateEditorState(string exactFingerprint, string templateId = null)
         {
-            var template = string.IsNullOrWhiteSpace(remoteTemplateId)
+            var template = string.IsNullOrWhiteSpace(templateId)
                 ? _bootstrapper.LocalTemplateRuleCacheRepository.FindByExactFingerprint(exactFingerprint)
-                : _bootstrapper.LocalTemplateRuleCacheRepository.FindByRemoteTemplateId(remoteTemplateId);
+                : _bootstrapper.LocalTemplateRuleCacheRepository.FindByTemplateId(templateId);
             if (template == null)
             {
                 return null;
@@ -429,10 +449,10 @@ namespace ExcelCalibrationAddin.Host.Vsto
             {
                 WorkbookName = string.Empty,
                 ExactFingerprint = template.ExactFingerprint,
-                RemoteTemplateId = template.RemoteTemplateId,
-                RemoteTemplateName = template.TemplateName,
-                RemoteStatus = "Matched",
-                RemoteDetail = "已从模板库加载，可直接编辑",
+                TemplateId = template.TemplateId,
+                TemplateName = template.TemplateName,
+                TemplateStatus = "Matched",
+                TemplateDetail = "已从模板库加载，可直接编辑",
                 MatchStatus = "Normal",
                 MatchStatusDetail = "模板库编辑模式",
                 LocalTemplateStatus = template.Status,
@@ -441,7 +461,10 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 AppliedGenerationConfiguration = template.GenerationConfiguration,
                 UsesTemplateGenerationConfiguration = template.GenerationConfiguration != null,
                 IsFeatureBlocked = false,
-                CanGenerate = rules.Count > 0 && !rules.Any(rule => !string.IsNullOrWhiteSpace(rule?.RecognitionError)),
+                CanGenerate = rules.Any(rule => rule?.IsEnabled == true && !MeasurementRuleSemantics.IsTextDescription(rule)) &&
+                    !rules.Any(rule => rule != null &&
+                        !MeasurementRuleSemantics.IsTextDescription(rule) &&
+                        !string.IsNullOrWhiteSpace(rule.RecognitionError)),
                 MappingItems = BuildMappingsFromRules(rules),
                 DraftRules = rules
             };
@@ -454,6 +477,10 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 .Select(rule => new TemplateRegionMapping
                 {
                     ProjectName = string.IsNullOrWhiteSpace(rule.FieldAlias) ? rule.FieldName : rule.FieldAlias,
+                    ManualRangeFields = rule.ManualRangeFields?.ToList() ?? new List<string>(),
+                    ManualSectionAnchor = CloneSavedTemplateRange(rule.ManualSectionAnchor),
+                    IsTextDescription = MeasurementRuleSemantics.IsTextDescription(rule),
+                    TextDescriptionOverride = rule.TextDescriptionOverride,
                     SectionRange = CloneSavedTemplateRange(rule.TemplateDefinition?.SectionRange),
                     SetpointValueRange = CloneSavedTemplateRange(rule.SetpointSource?.Range),
                     StandardValueRange = CloneSavedTemplateRange(rule.StandardValueSource?.Range),
@@ -482,11 +509,6 @@ namespace ExcelCalibrationAddin.Host.Vsto
             };
         }
 
-        public bool ResolveTemplateConflict(string exactFingerprint, TemplateConflictResolutionAction action, string saveAsTemplateName = null)
-        {
-            return _bootstrapper.LocalTemplateRuleCacheRepository.ResolveTemplateConflict(exactFingerprint, action, saveAsTemplateName);
-        }
-
         public bool UpdateSavedTemplateStatus(string exactFingerprint, TemplateLifecycleStatus status)
         {
             return _bootstrapper.LocalTemplateRuleCacheRepository.UpdateTemplateStatus(exactFingerprint, status);
@@ -507,34 +529,19 @@ namespace ExcelCalibrationAddin.Host.Vsto
             _bootstrapper.LocalTemplateRuleCacheRepository.SaveFormulaRuleDefinition(definition);
         }
 
-        public int UploadPendingTemplates()
-        {
-            return _bootstrapper.TemplatePendingUploadService.UploadPendingTemplates();
-        }
-
-        public Task<TemplateSyncRunResult> SyncTemplatesAsync()
-        {
-            return _bootstrapper.CreateSyncTemplateUseCase().SyncAsync();
-        }
-
-        public DateTime? GetLastSuccessfulSyncUtc()
-        {
-            return _bootstrapper.CreateSyncTemplateUseCase().GetLastSuccessfulSyncUtc();
-        }
-
         public bool ExportDiagnostics(string outputPath, TaskPaneState state)
         {
             var input = new DiagnosticPackageInput
             {
                 WorkbookName = state?.WorkbookName ?? string.Empty,
-                TemplateName = state?.RemoteTemplateName ?? string.Empty,
+                TemplateName = state?.TemplateName ?? string.Empty,
                 Fingerprint = state?.ExactFingerprint ?? string.Empty,
                 MatchResultJson = JsonConvert.SerializeObject(new
                 {
                     state?.MatchStatus,
                     state?.MatchStatusDetail,
-                    state?.RemoteStatus,
-                    state?.RemoteDetail,
+                    state?.TemplateStatus,
+                    state?.TemplateDetail,
                     state?.LocalTemplateStatus,
                     state?.LocalTemplateStatusDetail
                 }, Formatting.Indented),

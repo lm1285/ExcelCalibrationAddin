@@ -32,6 +32,7 @@ namespace ExcelCalibrationAddin.Host.Services
                 FormulaA1 = parsed.Formula,
                 FormulaR1C1 = parsed.FormulaR1C1,
                 NormalizedStructure = BuildStructureSignature(parsed),
+                Capabilities = TemplateDefinitionCloner.CloneCapabilities(parsed.Capabilities),
                 CapturedAtUtc = DateTime.UtcNow,
                 ReviewStatus = FormulaEvidenceReviewStatus.Captured
             };

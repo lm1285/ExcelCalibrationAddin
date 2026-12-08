@@ -14,15 +14,16 @@ namespace ExcelCalibrationAddin.Core.Tests
     public sealed class AdditionalJudgementConstraintTests
     {
         [DataTestMethod]
-        [DataRow(true)]
-        [DataRow(false)]
-        public void DraftBuilderRecognizesMergedResponseTimeResultAsSingleJudgement(bool hasAverageFormula)
+        [DataRow(true, "响应时间（s）")]
+        [DataRow(false, "响应时间（s）")]
+        [DataRow(true, "响应时间/s                    ")]
+        public void DraftBuilderRecognizesMergedResponseTimeResultAsSingleJudgement(bool hasAverageFormula, string resultHeader)
         {
             var sheet = new SheetSnapshot { Name = "Sheet1", Cells = new List<CellMeta>() };
             sheet.Cells.Add(MergedResponseTimeCell(17, 17, 1, 32, "七、响应时间："));
             sheet.Cells.Add(MergedResponseTimeCell(18, 19, 1, 4, "标准值（%LEL）"));
             sheet.Cells.Add(MergedResponseTimeCell(18, 18, 5, 16, "测量值（s）"));
-            sheet.Cells.Add(MergedResponseTimeCell(18, 19, 17, 22, "响应时间（s）"));
+            sheet.Cells.Add(MergedResponseTimeCell(18, 19, 17, 22, resultHeader));
             sheet.Cells.Add(MergedResponseTimeCell(18, 19, 23, 29, "技术要求"));
             sheet.Cells.Add(MergedResponseTimeCell(18, 19, 30, 32, "结论（P/F）"));
             for (var index = 0; index < 3; index++)

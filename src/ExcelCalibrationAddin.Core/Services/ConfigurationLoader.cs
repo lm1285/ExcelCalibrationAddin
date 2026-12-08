@@ -12,13 +12,13 @@ namespace ExcelCalibrationAddin.Core.Services
         public PluginConfiguration Load(string configFilePath)
         {
             var configurationPath = FindConfigurationPath(configFilePath);
-            if (string.IsNullOrWhiteSpace(configurationPath))
+            var configuration = new PluginConfiguration();
+            if (!string.IsNullOrWhiteSpace(configurationPath))
             {
-                return Normalize(new PluginConfiguration());
+                var content = File.ReadAllText(configurationPath);
+                configuration = JsonConvert.DeserializeObject<PluginConfiguration>(content) ?? new PluginConfiguration();
             }
 
-            var content = File.ReadAllText(configurationPath);
-            var configuration = JsonConvert.DeserializeObject<PluginConfiguration>(content) ?? new PluginConfiguration();
             return Normalize(configuration);
         }
 
@@ -63,11 +63,6 @@ namespace ExcelCalibrationAddin.Core.Services
                 configuration = new PluginConfiguration();
             }
 
-            if (configuration.Backend == null)
-            {
-                configuration.Backend = new BackendConfiguration();
-            }
-
             if (configuration.Cache == null)
             {
                 configuration.Cache = new CacheConfiguration();
@@ -78,33 +73,18 @@ namespace ExcelCalibrationAddin.Core.Services
                 configuration.Generation = new GenerationConfiguration();
             }
 
-            var backendDefaults = new BackendConfiguration();
-            if (string.IsNullOrWhiteSpace(configuration.Backend.BaseUrl))
-            {
-                configuration.Backend.BaseUrl = backendDefaults.BaseUrl;
-            }
-            else
-            {
-                configuration.Backend.BaseUrl = configuration.Backend.BaseUrl.Trim();
-            }
-
-            if (string.IsNullOrWhiteSpace(configuration.Backend.TemplateApiPrefix))
-            {
-                configuration.Backend.TemplateApiPrefix = backendDefaults.TemplateApiPrefix;
-            }
-            else
-            {
-                configuration.Backend.TemplateApiPrefix = "/" + configuration.Backend.TemplateApiPrefix.Trim().Trim('/');
-            }
-
             if (string.IsNullOrWhiteSpace(configuration.Cache.SqliteFile))
             {
                 configuration.Cache.SqliteFile = new CacheConfiguration().SqliteFile;
             }
 
             configuration.Cache.SqliteFile = ExpandPath(configuration.Cache.SqliteFile);
+            if (configuration.Automation == null) configuration.Automation = new AutomationConfiguration();
+            if (string.IsNullOrWhiteSpace(configuration.Automation.Token) && !string.IsNullOrWhiteSpace(configuration.Automation.ProtectedToken))
+                configuration.Automation.Token = ProtectedSecretStore.Unprotect(configuration.Automation.ProtectedToken);
             configuration.Generation = new GenerationConfigurationStore(this).Normalize(configuration.Generation);
             return configuration;
         }
+
     }
 }

@@ -17,16 +17,10 @@ namespace ExcelCalibrationAddin.Host.UseCases
             MeasurementRule rule,
             IReadOnlyList<CellAddress> measurementCells)
         {
-            // Precision is read from the current target cell on every
-            // generation. A stale template format is not authoritative;
-            // unreadable formats use the documented one-decimal fallback.
-            var fallback = 1;
-            var interpreter = new NumberFormatInterpreter();
             return measurementCells.Select(address =>
             {
                 var cell = session.FindCell(rule?.TargetRange?.SheetName, address.Row, address.Column);
-                var formatPlaces = interpreter.Interpret(cell?.NumberFormat).DecimalPlaces;
-                return formatPlaces ?? ResolveDisplayedDecimalPlaces(cell?.DisplayText) ?? fallback;
+                return MeasurementPrecisionResolver.Resolve(cell, rule?.FormatRule, rule?.FixedStandardValue).DecimalPlaces;
             }).ToList();
         }
 
@@ -35,7 +29,7 @@ namespace ExcelCalibrationAddin.Host.UseCases
             MeasurementRule rule)
         {
             var range = rule?.ErrorSource?.Range;
-            var fallback = 1;
+            var fallback = rule?.FormatRule?.DecimalPlaces ?? 2;
             if (range == null)
             {
                 return fallback;

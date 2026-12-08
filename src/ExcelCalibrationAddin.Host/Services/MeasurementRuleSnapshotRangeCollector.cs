@@ -14,6 +14,7 @@ namespace ExcelCalibrationAddin.Host.Services
             foreach (var rule in (rules ?? Enumerable.Empty<MeasurementRule>()).Where(item => item != null))
             {
                 Add(ranges, rule.TargetRange);
+                Add(ranges, rule.SetpointSource?.Range);
                 Add(ranges, rule.StandardValueSource?.Range);
                 Add(ranges, rule.AverageSource?.Range);
                 Add(ranges, rule.ErrorSource?.Range);
@@ -21,6 +22,18 @@ namespace ExcelCalibrationAddin.Host.Services
                 Add(ranges, rule.RangeSource?.Range);
                 Add(ranges, rule.UncertaintySource?.Range);
                 Add(ranges, rule.ResultSource?.Range);
+                foreach (var region in rule.TemplateDefinition?.Regions ?? new List<TemplateRegionDefinition>())
+                {
+                    if (region == null) continue;
+                    if (region.Role == TemplateRegionRole.CurveStandardSeries ||
+                        region.Role == TemplateRegionRole.CurveMeasurementSeries ||
+                        region.Role == TemplateRegionRole.CurveSlope ||
+                        region.Role == TemplateRegionRole.CurveIntercept ||
+                        region.Role == TemplateRegionRole.CurveCorrelation)
+                    {
+                        Add(ranges, region.Range);
+                    }
+                }
                 AddHeaderContext(ranges, rule.ErrorSource?.Range);
                 AddHeaderContext(ranges, rule.MpeSource?.Range);
 

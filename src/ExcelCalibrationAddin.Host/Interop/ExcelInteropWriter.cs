@@ -5,7 +5,7 @@ using ExcelCalibrationAddin.Host.UseCases;
 
 namespace ExcelCalibrationAddin.Host.Interop
 {
-    public sealed partial class ExcelInteropWriter : IWorkbookWriter
+    public sealed partial class ExcelInteropWriter : INumericWorkbookWriter
     {
         private readonly dynamic _workbook;
 
@@ -21,10 +21,21 @@ namespace ExcelCalibrationAddin.Host.Interop
 
         public void Write(Contracts.CellRange range, IReadOnlyList<Contracts.CellAddress> writableCells, IReadOnlyList<string> values)
         {
+            WriteValues(range, writableCells, values, allowFormulaBatch: true);
+        }
+
+        public void WriteNumbers(Contracts.CellRange range, IReadOnlyList<Contracts.CellAddress> writableCells, IReadOnlyList<double> values)
+        {
+            WriteValues(range, writableCells, values?.Cast<object>().ToList(), allowFormulaBatch: false);
+        }
+
+        private void WriteValues(Contracts.CellRange range, IReadOnlyList<Contracts.CellAddress> writableCells,
+            IReadOnlyList<object> values, bool allowFormulaBatch)
+        {
             ValidateWriteRequest(range, values);
 
             dynamic worksheet = _workbook.Worksheets[range.SheetName];
-            if (TryWriteKnownCells(worksheet, range, writableCells, values))
+            if (TryWriteKnownCells(worksheet, range, writableCells, values, allowFormulaBatch))
             {
                 return;
             }

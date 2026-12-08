@@ -23,6 +23,9 @@ coverage/
 packages/
 *.nupkg
 
+# JavaScript dependencies, including temporary tools under outputs/
+node_modules/
+
 # Temporary local artifacts
 .tmp-build/
 .tmp-decompile/

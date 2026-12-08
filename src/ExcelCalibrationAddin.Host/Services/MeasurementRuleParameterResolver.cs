@@ -54,6 +54,15 @@ namespace ExcelCalibrationAddin.Host.Services
 
             RestoreParameterSourcesFromTemplateDefinition(rule);
 
+            // Bound parameters must be refreshed, even when the current sheet or
+            // value cannot be read. A cached limit is never a runtime fallback.
+            if (rule.MpeSource?.Range != null)
+            {
+                rule.FixedMpe = null;
+                rule.FixedNegativeTolerance = null;
+                rule.FixedPositiveTolerance = null;
+            }
+
             var sheetName = rule.TargetRange?.SheetName ??
                             rule.MpeSource?.Range?.SheetName ??
                             rule.RangeSource?.Range?.SheetName;
@@ -74,7 +83,7 @@ namespace ExcelCalibrationAddin.Host.Services
                 .OrderBy(item => item.PointIndex)
                 .Select(item => item.Value)
                 .FirstOrDefault();
-            var standardValue = ResolveStandardValue(sheet, rule.StandardValueSource?.Range);
+            var standardValue = ResolveStandardValue(ResolveSourceSheet(snapshot, rule.StandardValueSource?.Range, sheet), rule.StandardValueSource?.Range);
             if (manualStandardValue.HasValue)
             {
                 rule.FixedStandardValue = manualStandardValue.Value;
@@ -84,7 +93,7 @@ namespace ExcelCalibrationAddin.Host.Services
                 rule.FixedStandardValue = standardValue.Value;
             }
 
-            var mpeResolution = ResolveMpe(sheet, rule);
+            var mpeResolution = ResolveMpe(ResolveSourceSheet(snapshot, rule.MpeSource?.Range, sheet), rule);
             if (mpeResolution != null)
             {
                 rule.FixedMpe = mpeResolution.Mpe;
@@ -150,7 +159,13 @@ namespace ExcelCalibrationAddin.Host.Services
                 }
 
                 MeasurementJudgementConstraintHelper.Overlay(rule, constraint);
-                var mpeResolution = ResolveMpe(sheet, rule);
+                if (rule.MpeSource?.Range != null)
+                {
+                    rule.FixedMpe = null;
+                    rule.FixedNegativeTolerance = null;
+                    rule.FixedPositiveTolerance = null;
+                }
+                var mpeResolution = ResolveMpe(ResolveSourceSheet(snapshot, rule.MpeSource?.Range, sheet), rule);
                 if (mpeResolution != null)
                 {
                     rule.FixedMpe = mpeResolution.Mpe;
@@ -175,6 +190,12 @@ namespace ExcelCalibrationAddin.Host.Services
         {
             return resolvedErrorType == ErrorType.Referenced ||
                 rule?.ErrorFormula?.Scale == ErrorFormulaScale.RelativeToReferenceRange;
+        }
+
+        private static SheetSnapshot ResolveSourceSheet(WorkbookSnapshot snapshot, CellRange range, SheetSnapshot fallback)
+        {
+            return string.IsNullOrWhiteSpace(range?.SheetName) ? fallback : snapshot.Sheets.FirstOrDefault(item =>
+                string.Equals(item.Name, range.SheetName, StringComparison.OrdinalIgnoreCase));
         }
 
         private static void ApplyReferenceRange(

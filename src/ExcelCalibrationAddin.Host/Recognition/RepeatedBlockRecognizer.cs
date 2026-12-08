@@ -120,7 +120,8 @@ namespace ExcelCalibrationAddin.Host.Recognition
             {
                 item.StandardValueRange, item.MeasurementValueRange, item.AverageValueRange,
                 item.ErrorValueRange, item.TechnicalRequirementRange, item.UncertaintyRange,
-                item.ResultRange
+                item.ResultRange, item.CurveStandardSeriesRange, item.CurveMeasurementSeriesRange,
+                item.CurveSlopeRange, item.CurveInterceptRange, item.CurveCorrelationRange
             }).Where(range => range != null).ToList();
             var cellShape = sheet.Cells.Where(cell => regions.Any(range =>
                     cell.Row >= range.StartRow && cell.Row <= range.EndRow &&
@@ -138,7 +139,12 @@ namespace ExcelCalibrationAddin.Host.Recognition
                 Offset(item.ErrorValueRange, blockStart) + "@" + UnitSignature(sheet, item.ErrorValueRange),
                 Offset(item.TechnicalRequirementRange, blockStart) + "@" + UnitSignature(sheet, item.TechnicalRequirementRange),
                 Offset(item.UncertaintyRange, blockStart) + "@" + UnitSignature(sheet, item.UncertaintyRange),
-                Offset(item.ResultRange, blockStart) + "@" + UnitSignature(sheet, item.ResultRange)
+                Offset(item.ResultRange, blockStart) + "@" + UnitSignature(sheet, item.ResultRange),
+                Offset(item.CurveStandardSeriesRange, blockStart) + "@" + UnitSignature(sheet, item.CurveStandardSeriesRange),
+                Offset(item.CurveMeasurementSeriesRange, blockStart) + "@" + UnitSignature(sheet, item.CurveMeasurementSeriesRange),
+                Offset(item.CurveSlopeRange, blockStart) + "@" + UnitSignature(sheet, item.CurveSlopeRange),
+                Offset(item.CurveInterceptRange, blockStart) + "@" + UnitSignature(sheet, item.CurveInterceptRange),
+                Offset(item.CurveCorrelationRange, blockStart) + "@" + UnitSignature(sheet, item.CurveCorrelationRange)
             })) + "#" + string.Join("|", cellShape));
             using (var sha = SHA256.Create())
                 return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(shape)).Select(value => value.ToString("x2")));

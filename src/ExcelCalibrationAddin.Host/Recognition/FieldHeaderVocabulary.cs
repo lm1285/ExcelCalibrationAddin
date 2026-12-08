@@ -65,5 +65,19 @@ namespace ExcelCalibrationAddin.Host.Recognition
         {
             "结论", "判定", "P/F", "合格判定", "结果判定"
         };
+
+        public static readonly string[] CurveStandardSeriesKeywords =
+        {
+            "标准系列", "标准浓度系列", "浓度系列", "X系列", "X值", "X"
+        };
+
+        public static readonly string[] CurveMeasurementSeriesKeywords =
+        {
+            "测量系列", "响应系列", "吸光度系列", "荧光强度系列", "Y系列", "Y值", "Y"
+        };
+
+        public static readonly string[] CurveSlopeKeywords = { "SLOPE", "斜率" };
+        public static readonly string[] CurveInterceptKeywords = { "INTERCEPT", "截距" };
+        public static readonly string[] CurveCorrelationKeywords = { "CORREL", "CORRELATION", "相关系数", "相关性" };
     }
 }

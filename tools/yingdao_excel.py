@@ -6,7 +6,12 @@ activate a window, or read/write Excel through coordinates.
 
 import json
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class YingdaoExcelError(RuntimeError):
@@ -15,7 +20,10 @@ class YingdaoExcelError(RuntimeError):
 
 class ExcelCalibrationYingdao:
     def __init__(self, host="127.0.0.1", port=30771, token="", timeout=120):
-        self.base_url = "http://{}:{}/api/yingdao".format(host, port).rstrip("/")
+        if host not in ("127.0.0.1", "localhost"):
+            raise ValueError("Excel automation requires a local host.")
+        self.base_url = "http://127.0.0.1:{}/api/yingdao".format(int(port))
+        self._opener = build_opener(ProxyHandler({}), _NoRedirect())
         self.token = token
         self.timeout = timeout
 
@@ -97,7 +105,7 @@ class ExcelCalibrationYingdao:
 
         request = Request(self.base_url + path, data=data, headers=headers, method=method)
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with self._opener.open(request, timeout=self.timeout) as response:
                 payload = response.read().decode("utf-8")
                 result = json.loads(payload) if payload else {}
         except HTTPError as exc:

@@ -17,69 +17,20 @@ namespace ExcelCalibrationAddin.Vsto
     {
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
-            // The production endpoint requires TLS 1.2 on .NET Framework.
-            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
             EnsureExcelUiSynchronizationContext();
             _excelUiSynchronizationContext = SynchronizationContext.Current;
             AddinFileLogger.Configure("VSTO");
             _configPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
             StartYingdaoAutomation();
-            _serviceStatusTimer = new System.Threading.Timer(
-                _ => _ = RefreshServiceConnectionStatusAsync(),
-                null,
-                TimeSpan.Zero,
-                TimeSpan.FromSeconds(30));
             InitializeKeyboardShortcut();
             Application.WorkbookOpen += Application_WorkbookOpen;
             Application.WorkbookActivate += Application_WorkbookActivate;
             Application.SheetSelectionChange += Application_SheetSelectionChange;
             Application.SheetChange += Application_SheetChange;
             RefreshRandomRangeSummary(null);
-            _dailySyncScheduler = new DailySyncScheduler(
-                () => _facade == null ? RunTemplateSyncAsync() : _facade.SyncTemplatesAsync(),
-                () =>
-                {
-                    EnsureFacade();
-                    return _facade.GetLastSuccessfulSyncUtc();
-                });
             _facadeWarmupTask = Task.Run((Action)EnsureFacade);
-            _startupTemplateSyncTask = RunDeferredDailySyncAsync();
             _ = MatchWorkbookAfterOpenAsync(Application?.ActiveWorkbook as Excel.Workbook, force: false);
             Trace.WriteLine("[VSTO] Add-in startup completed.");
-        }
-
-        private async Task<TemplateSyncRunResult> RunTemplateSyncAsync()
-        {
-            EnsureFacade();
-            return await _facade.SyncTemplatesAsync();
-        }
-
-        private async Task RunDeferredDailySyncAsync()
-        {
-            await Task.Delay(1500);
-            var result = await Task.Run(() => _dailySyncScheduler.RunIfDueAsync());
-            if (result == null)
-            {
-                return;
-            }
-
-            if (!result.Succeeded)
-            {
-                TrySetApplicationStatusBar("校准助手：模板后台同步失败，本地模板仍可继续使用");
-                return;
-            }
-
-            if (result.FailedCount > 0 || result.ConflictCount > 0)
-            {
-                TrySetApplicationStatusBar($"校准助手：模板同步完成，失败 {result.FailedCount} 个，冲突 {result.ConflictCount} 个");
-            }
-
-            var workbook = Application?.ActiveWorkbook as Excel.Workbook;
-            var workbookKey = ResolveWorkbookKey(workbook);
-            if (workbook != null && !CanUseCachedGenerationState(workbookKey))
-            {
-                await MatchWorkbookIfAvailableAsync(workbook, force: true);
-            }
         }
 
         private void ThisAddIn_Shutdown(object sender, EventArgs e)
@@ -93,14 +44,11 @@ namespace ExcelCalibrationAddin.Vsto
             Application.WorkbookActivate -= Application_WorkbookActivate;
             Application.SheetSelectionChange -= Application_SheetSelectionChange;
             Application.SheetChange -= Application_SheetChange;
-            _facade?.Dispose();
             _facade = null;
             _yingdaoAutomationServer?.Dispose();
             _yingdaoAutomationServer = null;
             try { if (_yingdaoAutomationBridge != null && !_yingdaoAutomationBridge.HasExited) _yingdaoAutomationBridge.Kill(); } catch { }
             _yingdaoAutomationBridge = null;
-            _serviceStatusTimer?.Dispose();
-            _serviceStatusTimer = null;
             Trace.WriteLine("[VSTO] Add-in shutdown completed.");
         }
 
@@ -110,6 +58,11 @@ namespace ExcelCalibrationAddin.Vsto
             {
                 var configuration = new ConfigurationLoader().Load(_configPath);
                 if (configuration.Automation?.Enabled != true) return;
+                if (string.IsNullOrWhiteSpace(configuration.Automation.Token))
+                {
+                    Trace.WriteLine("[Yingdao] Automation is enabled but no token is configured. The endpoint remains disabled.");
+                    return;
+                }
                 _yingdaoAutomationServer = new YingdaoAutomationServer(
                     configuration.Automation.InternalPort,
                     configuration.Automation.Token,
@@ -150,7 +103,7 @@ namespace ExcelCalibrationAddin.Vsto
                     WorkbookName = SafeWorkbookName(workbook),
                     TemplateMatched = templateMatched,
                     CanGenerate = canGenerate,
-                    TemplateName = templateMatched ? (state.RemoteTemplateName ?? string.Empty) : string.Empty,
+                    TemplateName = templateMatched ? (state.TemplateName ?? string.Empty) : string.Empty,
                     ExactFingerprint = templateMatched ? (state.ExactFingerprint ?? string.Empty) : string.Empty,
                     RuleCount = templateMatched ? (state.DraftRules?.Count ?? 0) : 0,
                     Message = !ReferenceEquals(workbook, null) && !stateBelongsToWorkbook
@@ -250,7 +203,12 @@ namespace ExcelCalibrationAddin.Vsto
                 EnsureFacade();
                 TrySetApplicationStatusBar("校准助手：正在匹配模板库...");
                 Trace.WriteLine($"[VSTO] Auto match start. Workbook={workbook.Name}");
-                var state = await _facade.MatchTemplateLibraryAsync(workbook);
+                // Preserve explicit text-description choices made in the task pane
+                // while the forced pre-generation re-match rebuilds the draft rules.
+                // Otherwise an unsaved toggle is lost and the old numeric mapping
+                // gate rejects the workbook again.
+                var textDescriptionOverrides = CaptureTextDescriptionOverrides(_lastGenerationState);
+                var state = await _facade.MatchTemplateLibraryAsync(workbook, null, textDescriptionOverrides);
                 RememberGenerationState(workbookKey, state);
                 Globals.Ribbons?.CalibrationRibbon?.UpdateSampleDataButtonState();
                 RefreshRandomRangeSummary(state.DraftRules, state.AppliedGenerationConfiguration);
@@ -270,6 +228,12 @@ namespace ExcelCalibrationAddin.Vsto
             catch (Exception ex)
             {
                 Trace.WriteLine($"[VSTO] Auto match failed: {ex}");
+                RememberGenerationState(workbookKey, new ExcelCalibrationAddin.Host.ViewModels.TaskPaneState
+                {
+                    WorkbookName = SafeWorkbookName(workbook),
+                    CanGenerate = false, MatchStatus = "Failed",
+                    MatchStatusDetail = "模板重新匹配失败：" + ex.Message
+                });
                 RefreshRandomRangeSummary(null, LoadGenerationConfiguration());
             }
             finally

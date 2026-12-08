@@ -31,12 +31,45 @@ namespace ExcelCalibrationAddin.Host.Recognition
 
         public MeasurementRule BuildRuleFromMapping(RecognitionResult recognition, TemplateRegionMapping mapping)
         {
-            if (mapping?.MeasurementValueRange == null)
+            var isTextDescription = MeasurementRuleSemantics.IsTextDescription(mapping);
+            if (mapping == null || (mapping.MeasurementValueRange == null && !isTextDescription))
             {
                 return null;
             }
 
-            var sheet = recognition.Snapshot.Sheets.FirstOrDefault(item => item.Name == mapping.MeasurementValueRange.SheetName);
+            var sheetName = mapping.MeasurementValueRange?.SheetName ?? mapping.SectionRange?.SheetName;
+            var sheet = recognition.Snapshot.Sheets.FirstOrDefault(item => item.Name == sheetName);
+            if (sheet == null)
+            {
+                return null;
+            }
+
+            if (isTextDescription && mapping.MeasurementValueRange == null)
+            {
+                var textRule = new MeasurementRule
+                {
+                    FieldName = mapping.ProjectName,
+                    FieldAlias = mapping.ProjectName,
+                    BlockOrdinal = mapping.BlockOrdinal,
+                    BlockRuleOrdinal = mapping.BlockRuleOrdinal,
+                    BlockRange = CloneRange(mapping.BlockRange),
+                    BlockStructureSignature = mapping.BlockStructureSignature,
+                    BlockItemStructureSignature = mapping.BlockItemStructureSignature,
+                    IsEnabled = false,
+                    IsTextDescription = true,
+                    TextDescriptionOverride = mapping.TextDescriptionOverride,
+                    ItemKind = TemplateTextNormalizer.SuggestItemKind(mapping.ProjectName),
+                    InstanceKey = TemplateTextNormalizer.NormalizeTitle(mapping.ProjectName),
+                    // Text descriptions deliberately ignore numeric field and
+                    // structure diagnostics; only the title is used for matching.
+                    RecognitionError = string.Empty,
+                    TemplateDefinition = _templateDefinitionBuilder.Build(sheet, mapping)
+                };
+                textRule.MeasurementGroups = textRule.TemplateDefinition?.MeasurementGroups ?? new List<MeasurementGroup>();
+                textRule.InstanceKey = textRule.TemplateDefinition?.InstanceKey ?? textRule.InstanceKey;
+                return textRule;
+            }
+
             var formatSourceCell = sheet?.Cells.FirstOrDefault(item =>
                 item.Row >= mapping.MeasurementValueRange.StartRow &&
                 item.Row <= mapping.MeasurementValueRange.EndRow &&
@@ -57,11 +90,17 @@ namespace ExcelCalibrationAddin.Host.Recognition
                 BlockStructureSignature = mapping.BlockStructureSignature,
                 BlockItemStructureSignature = mapping.BlockItemStructureSignature,
                 TargetRange = CloneRange(mapping.MeasurementValueRange),
+                ManualRangeFields = mapping.ManualRangeFields?.ToList() ?? new List<string>(),
+                ManualSectionAnchor = CloneRange(mapping.ManualSectionAnchor),
                 ErrorType = ErrorType.Absolute,
                 FillMode = FillMode.Block,
                 DistributionMode = DistributionMode.TruncatedNormal,
                 FormatRule = formatRule,
                 SetpointSource = BuildParameterSource("\u8BBE\u5B9A\u503C", mapping.SetpointValueRange),
+                TwoInputOperation = mapping.ProjectName?.IndexOf("比值", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mapping.ProjectName?.IndexOf("比例", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? TwoInputRelationOperation.Ratio
+                    : TwoInputRelationOperation.Difference,
                 StandardValueSource = BuildParameterSource("\u6807\u51C6\u503C", mapping.StandardValueRange),
                 AverageSource = BuildParameterSource("\u5E73\u5747\u503C", mapping.AverageValueRange),
                 ErrorSource = BuildParameterSource("\u8BEF\u5DEE", mapping.ErrorValueRange),
@@ -74,10 +113,40 @@ namespace ExcelCalibrationAddin.Host.Recognition
                 WritableCells = writableCells,
                 GroupSize = writableCells.Count > 0
                     ? writableCells.Count
-                    : CountRangeCells(mapping.MeasurementValueRange)
+                    : CountRangeCells(mapping.MeasurementValueRange),
+                IsTextDescription = isTextDescription,
+                TextDescriptionOverride = mapping.TextDescriptionOverride,
+                ItemKind = TemplateTextNormalizer.SuggestItemKind(mapping.ProjectName),
+                InstanceKey = TemplateTextNormalizer.NormalizeTitle(mapping.ProjectName)
             };
             rule.TemplateDefinition = _templateDefinitionBuilder.Build(sheet, mapping);
+            rule.MeasurementGroups = rule.TemplateDefinition?.MeasurementGroups ?? new List<MeasurementGroup>();
+            rule.InstanceKey = rule.TemplateDefinition?.InstanceKey ?? rule.InstanceKey;
+            var curveDiagnostic = ValidateCurveDefinition(rule.TemplateDefinition, rule.ItemKind);
+            if (!string.IsNullOrWhiteSpace(curveDiagnostic))
+                rule.RecognitionError = string.IsNullOrWhiteSpace(rule.RecognitionError)
+                    ? curveDiagnostic
+                    : rule.RecognitionError + "、" + curveDiagnostic;
             return rule;
+        }
+
+        private static string ValidateCurveDefinition(TemplateFieldDefinition definition, TemplateItemKind kind)
+        {
+            if (kind != TemplateItemKind.CalibrationCurve || definition == null)
+                return string.Empty;
+
+            var required = new[]
+            {
+                new { Role = TemplateRegionRole.CurveStandardSeries, Name = "标准系列" },
+                new { Role = TemplateRegionRole.CurveMeasurementSeries, Name = "测量系列" },
+                new { Role = TemplateRegionRole.CurveSlope, Name = "斜率" },
+                new { Role = TemplateRegionRole.CurveIntercept, Name = "截距" },
+            };
+            var missing = required.Where(item => !(definition.Regions ?? new List<TemplateRegionDefinition>())
+                .Any(region => region?.Role == item.Role && region.Range != null))
+                .Select(item => item.Name)
+                .ToList();
+            return missing.Count == 0 ? string.Empty : "校准曲线缺少" + string.Join("、", missing);
         }
 
         private static List<MeasurementJudgementConstraint> CloneJudgementConstraints(

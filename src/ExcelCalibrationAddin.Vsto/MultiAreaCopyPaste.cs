@@ -86,7 +86,8 @@ namespace ExcelCalibrationAddin.Vsto
                     StartColumn = area.Column,
                     RowCount = area.Rows.Count,
                     ColumnCount = area.Columns.Count,
-                    Formulas = CaptureFormulaMatrix(area)
+                    Formulas = CaptureFormulaMatrix(area),
+                    NumberFormats = CaptureNumberFormatMatrix(area)
                 });
             }
 
@@ -116,6 +117,22 @@ namespace ExcelCalibrationAddin.Vsto
                 formulas.Add(formulaRow);
             }
             return formulas;
+        }
+
+        private static List<List<string>> CaptureNumberFormatMatrix(Excel.Range area)
+        {
+            var formats = new List<List<string>>();
+            for (var row = 1; row <= area.Rows.Count; row++)
+            {
+                var values = new List<string>();
+                for (var column = 1; column <= area.Columns.Count; column++)
+                {
+                    Excel.Range cell = area.Cells[row, column] as Excel.Range;
+                    values.Add(cell == null ? string.Empty : Convert.ToString(cell.NumberFormat) ?? string.Empty);
+                }
+                formats.Add(values);
+            }
+            return formats;
         }
 
         private string RunSavedTemplate(MultiAreaPositionTemplate template)
@@ -182,6 +199,14 @@ namespace ExcelCalibrationAddin.Vsto
                                 ((Excel.Range)ranges[areaIndex].Cells[row + 1, column + 1]).FormulaR1C1 = formulas[row][column];
                             }
                         }
+                    }
+                    var formats = template.Areas[areaIndex].NumberFormats;
+                    if (formats != null && formats.Count == template.Areas[areaIndex].RowCount)
+                    {
+                        for (var row = 0; row < formats.Count; row++)
+                            for (var column = 0; column < formats[row].Count; column++)
+                                if (!string.IsNullOrWhiteSpace(formats[row][column]))
+                                    ((Excel.Range)ranges[areaIndex].Cells[row + 1, column + 1]).NumberFormat = formats[row][column];
                     }
                 }
 

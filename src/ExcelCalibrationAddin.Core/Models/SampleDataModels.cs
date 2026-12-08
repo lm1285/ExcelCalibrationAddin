@@ -9,7 +9,6 @@ namespace ExcelCalibrationAddin.Core.Models
         public string TemplateFingerprint { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; }
         public string Remark { get; set; } = string.Empty;
-        public int SyncStatus { get; set; }
         public List<TemplateSampleData> Items { get; set; } = new List<TemplateSampleData>();
         public int ItemCount => Items?.Count ?? 0;
     }

@@ -14,7 +14,11 @@ namespace ExcelCalibrationAddin.AutomationBridge
     {
         private const string AddinProgId = "ExcelStandaloneComAddin.Vsto";
         private const string ApiPrefix = "/api/yingdao";
-        private static readonly HttpClient Client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        private static readonly HttpClient Client = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseProxy = false
+        }) { Timeout = TimeSpan.FromSeconds(120) };
         private static BridgeOptions _options;
         private static HttpListener _listener;
         private static readonly object LogLock = new object();
@@ -271,7 +275,7 @@ namespace ExcelCalibrationAddin.AutomationBridge
 
         private static bool IsAuthorized(HttpListenerRequest request)
         {
-            return string.IsNullOrWhiteSpace(_options.Token) ||
+            return !string.IsNullOrWhiteSpace(_options.Token) &&
                 string.Equals(request.Headers["X-Excel-Calibration-Token"], _options.Token, StringComparison.Ordinal);
         }
 

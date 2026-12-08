@@ -28,6 +28,59 @@ namespace ExcelCalibrationAddin.Contracts
         Block
     }
 
+    public enum HeaderAxis
+    {
+        Unknown,
+        Row,
+        Column,
+        Matrix,
+        Inline
+    }
+
+    public enum RecognitionSource
+    {
+        Automatic,
+        Manual,
+        Formula,
+        Imported
+    }
+
+    public enum RecognitionStatus
+    {
+        Candidate,
+        Confirmed,
+        Ambiguous,
+        Blocked
+    }
+
+    public enum TemplateItemKind
+    {
+        Unknown,
+        TextDescription,
+        StandardComparison,
+        DirectLimit,
+        TwoInputRelation,
+        Repeatability,
+        CalibrationCurve,
+        Composite
+    }
+
+    public enum TwoInputRelationOperation
+    {
+        Difference,
+        Ratio
+    }
+
+    public enum FieldCardinality
+    {
+        Unknown,
+        Scalar,
+        RowSeries,
+        ColumnSeries,
+        RepeatGroup,
+        Matrix
+    }
+
     public enum DistributionMode
     {
         Normal,
@@ -41,14 +94,6 @@ namespace ExcelCalibrationAddin.Contracts
         Enabled = 0,
         Obsolete = 1,
         Disabled = 2
-    }
-
-    public enum TemplateSyncStatus
-    {
-        Synced = 0,
-        PendingUpload = 1,
-        Conflict = 2,
-        SyncFailed = 3
     }
 
     public sealed class CellRange
@@ -92,6 +137,11 @@ namespace ExcelCalibrationAddin.Contracts
     public sealed class HeaderPath
     {
         public int Column { get; set; }
+        public int Row { get; set; }
+        public HeaderAxis Axis { get; set; } = HeaderAxis.Column;
+        public CellRange Range { get; set; }
+        public string RawText { get; set; } = string.Empty;
+        public string NormalizedText { get; set; } = string.Empty;
         public List<string> Levels { get; set; } = new List<string>();
         public string FullText => string.Join("/", Levels);
     }
@@ -102,10 +152,13 @@ namespace ExcelCalibrationAddin.Contracts
         public string UsedRangeShape { get; set; } = string.Empty;
         public List<CellMeta> Cells { get; set; } = new List<CellMeta>();
         public List<HeaderPath> Headers { get; set; } = new List<HeaderPath>();
+        public List<HeaderPath> RowHeaders { get; set; } = new List<HeaderPath>();
+        public List<CellRange> HeaderBands { get; set; } = new List<CellRange>();
     }
 
     public sealed class WorkbookSnapshot
     {
+        public string MatchEvidenceDiagnostic { get; set; } = string.Empty;
         public string WorkbookName { get; set; } = string.Empty;
         public List<SheetSnapshot> Sheets { get; set; } = new List<SheetSnapshot>();
         public List<NamedRangeDefinition> NamedRanges { get; set; } = new List<NamedRangeDefinition>();
@@ -120,6 +173,7 @@ namespace ExcelCalibrationAddin.Contracts
     public sealed class FormatRule
     {
         public int? DecimalPlaces { get; set; }
+        public bool DecimalPlacesExplicitlyConfigured { get; set; }
         public bool IsScientificNotation { get; set; }
         public bool IsPercentage { get; set; }
         public string UnitSuffix { get; set; } = string.Empty;
@@ -147,8 +201,29 @@ namespace ExcelCalibrationAddin.Contracts
         public ErrorFormulaInfo ErrorFormula { get; set; }
     }
 
+    public enum CrossItemRelationKindDefinition
+    {
+        SameDirection,
+        GreaterAbsoluteError,
+        ErrorRatio,
+        Difference
+    }
+
+    public sealed class CrossItemRelationDefinition
+    {
+        public string SourceItemKey { get; set; } = string.Empty;
+        public string TargetItemKey { get; set; } = string.Empty;
+        public CrossItemRelationKindDefinition Kind { get; set; }
+        public double Coefficient { get; set; } = 1d;
+        public double? MinimumDifference { get; set; }
+        public double? MaximumDifference { get; set; }
+        public bool Enabled { get; set; } = true;
+        public string Unit { get; set; } = string.Empty;
+    }
+
     public sealed class MeasurementRule
     {
+        public TemplateItemMatchContract MatchContract { get; set; }
         public string FieldName { get; set; } = string.Empty;
         public string FieldAlias { get; set; } = string.Empty;
         public int? BlockOrdinal { get; set; }
@@ -162,6 +237,7 @@ namespace ExcelCalibrationAddin.Contracts
         public DistributionMode DistributionMode { get; set; } = DistributionMode.TruncatedNormal;
         public FormatRule FormatRule { get; set; } = new FormatRule();
         public ParameterSource SetpointSource { get; set; }
+        public TwoInputRelationOperation TwoInputOperation { get; set; } = TwoInputRelationOperation.Difference;
         public ParameterSource StandardValueSource { get; set; }
         public ParameterSource AverageSource { get; set; }
         public ParameterSource ErrorSource { get; set; }
@@ -182,16 +258,29 @@ namespace ExcelCalibrationAddin.Contracts
         public List<MeasurementRowMapping> RowMappings { get; set; } = new List<MeasurementRowMapping>();
         public int GroupSize { get; set; } = 1;
         public bool IsEnabled { get; set; } = true;
+        public bool IsTextDescription { get; set; }
+        public bool? TextDescriptionOverride { get; set; }
         public bool PositiveDirectionOnly { get; set; }
         public bool NegativeDirectionOnly { get; set; }
         public MeasurementGenerationCoefficientOverride GenerationCoefficientOverride { get; set; }
+        public GenerationConfigurationPatch GenerationSettings { get; set; }
         public ErrorFormulaInfo ErrorFormula { get; set; }
         public List<MeasurementJudgementConstraint> AdditionalJudgementConstraints { get; set; } = new List<MeasurementJudgementConstraint>();
+        public List<CrossItemRelationDefinition> CrossItemRelations { get; set; } = new List<CrossItemRelationDefinition>();
         // Recognition is considered unsuccessful when related error/MPE regions
         // cannot be paired unambiguously. Keep the diagnostic with the rule so
         // save, preview, generation, and the task pane all see the same state.
         public string RecognitionError { get; set; } = string.Empty;
         public TemplateFieldDefinition TemplateDefinition { get; set; }
+        public TemplateItemKind ItemKind { get; set; } = TemplateItemKind.Unknown;
+        public string InstanceKey { get; set; } = string.Empty;
+        // Optional explicit scope for cross-item association. An empty value
+        // keeps legacy same-standard behaviour, while recognized templates can
+        // isolate elements, channels or gases without guessing from titles.
+        public string CrossItemAssociationKey { get; set; } = string.Empty;
+        public List<string> ManualRangeFields { get; set; } = new List<string>();
+        public CellRange ManualSectionAnchor { get; set; }
+        public List<MeasurementGroup> MeasurementGroups { get; set; } = new List<MeasurementGroup>();
     }
 
     public sealed class ManualStandardValue
@@ -223,6 +312,59 @@ namespace ExcelCalibrationAddin.Contracts
         public bool IsComplete { get; set; }
         public string StatusMessage { get; set; } = string.Empty;
         public string RecognitionError { get; set; } = string.Empty;
+        public int? Column { get; set; }
+        public HeaderAxis Axis { get; set; } = HeaderAxis.Row;
+        public string MeasurementPointId { get; set; } = string.Empty;
+        public string MeasurementGroupId { get; set; } = string.Empty;
+        public string InstanceKey { get; set; } = string.Empty;
+        public List<CellAddress> StandardValueCells { get; set; } = new List<CellAddress>();
+        public List<CellAddress> AverageCells { get; set; } = new List<CellAddress>();
+        public List<CellAddress> ErrorCells { get; set; } = new List<CellAddress>();
+        public List<CellAddress> TechnicalRequirementCells { get; set; } = new List<CellAddress>();
+    }
+
+    public sealed class FieldBinding
+    {
+        public string BindingId { get; set; } = string.Empty;
+        public TemplateRegionRole Role { get; set; }
+        public CellRange Region { get; set; }
+        public List<CellAddress> LogicalCells { get; set; } = new List<CellAddress>();
+        public List<string> HeaderPath { get; set; } = new List<string>();
+        public HeaderAxis Axis { get; set; } = HeaderAxis.Unknown;
+        public FieldCardinality Cardinality { get; set; } = FieldCardinality.Unknown;
+        public string Unit { get; set; } = string.Empty;
+        public string NumberFormat { get; set; } = string.Empty;
+        public RecognitionSource Source { get; set; } = RecognitionSource.Automatic;
+        public RecognitionStatus Status { get; set; } = RecognitionStatus.Candidate;
+        public double Confidence { get; set; }
+        public List<string> FormulaEvidence { get; set; } = new List<string>();
+        public List<string> Diagnostics { get; set; } = new List<string>();
+    }
+
+    public sealed class MeasurementPoint
+    {
+        public string PointId { get; set; } = string.Empty;
+        public string ItemId { get; set; } = string.Empty;
+        public string GroupId { get; set; } = string.Empty;
+        public string InstanceKey { get; set; } = string.Empty;
+        public int? Ordinal { get; set; }
+        public List<FieldBinding> Bindings { get; set; } = new List<FieldBinding>();
+        public List<CellAddress> MeasurementCells { get; set; } = new List<CellAddress>();
+        public List<string> Diagnostics { get; set; } = new List<string>();
+        public RecognitionStatus Status { get; set; } = RecognitionStatus.Candidate;
+    }
+
+    public sealed class MeasurementGroup
+    {
+        public string GroupId { get; set; } = string.Empty;
+        public TemplateItemKind Kind { get; set; } = TemplateItemKind.StandardComparison;
+        public HeaderAxis PrimaryAxis { get; set; } = HeaderAxis.Unknown;
+        public List<MeasurementPoint> Points { get; set; } = new List<MeasurementPoint>();
+        public List<FieldBinding> Bindings { get; set; } = new List<FieldBinding>();
+        public List<MeasurementJudgementConstraint> Judgements { get; set; } = new List<MeasurementJudgementConstraint>();
+        public List<string> SharedBy { get; set; } = new List<string>();
+        public RecognitionStatus Status { get; set; } = RecognitionStatus.Candidate;
+        public List<string> Diagnostics { get; set; } = new List<string>();
     }
 
     /// <summary>Current workbook data captured for one mapped row.</summary>
@@ -403,6 +545,14 @@ namespace ExcelCalibrationAddin.Contracts
     public sealed class RecognizedField
     {
         public string Alias { get; set; } = string.Empty;
+        public string RawTitle { get; set; } = string.Empty;
+        public string NormalizedTitle { get; set; } = string.Empty;
+        public List<string> TitlePath { get; set; } = new List<string>();
+        public TemplateItemKind ItemKind { get; set; } = TemplateItemKind.Unknown;
+        public RecognitionSource Source { get; set; } = RecognitionSource.Automatic;
+        public RecognitionStatus Status { get; set; } = RecognitionStatus.Candidate;
+        public double Confidence { get; set; }
+        public List<string> Diagnostics { get; set; } = new List<string>();
         public CellRange Range { get; set; }
         public double Score { get; set; }
         public string Reason { get; set; } = string.Empty;
@@ -410,7 +560,11 @@ namespace ExcelCalibrationAddin.Contracts
 
     public sealed class TemplateRegionMapping
     {
+        public List<string> ManualRangeFields { get; set; } = new List<string>();
+        public CellRange ManualSectionAnchor { get; set; }
         public string ProjectName { get; set; } = string.Empty;
+        public bool IsTextDescription { get; set; }
+        public bool? TextDescriptionOverride { get; set; }
         public CellRange SectionRange { get; set; }
         public int? BlockOrdinal { get; set; }
         public int? BlockRuleOrdinal { get; set; }
@@ -426,6 +580,11 @@ namespace ExcelCalibrationAddin.Contracts
         public CellRange UncertaintyRange { get; set; }
         public CellRange RangeValueRange { get; set; }
         public CellRange ResultRange { get; set; }
+        public CellRange CurveStandardSeriesRange { get; set; }
+        public CellRange CurveMeasurementSeriesRange { get; set; }
+        public CellRange CurveSlopeRange { get; set; }
+        public CellRange CurveInterceptRange { get; set; }
+        public CellRange CurveCorrelationRange { get; set; }
         public List<MeasurementJudgementConstraint> AdditionalJudgementConstraints { get; set; } = new List<MeasurementJudgementConstraint>();
         public string Notes { get; set; } = string.Empty;
         public string RecognitionError { get; set; } = string.Empty;

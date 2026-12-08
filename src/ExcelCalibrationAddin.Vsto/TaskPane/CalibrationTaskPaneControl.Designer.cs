@@ -9,8 +9,8 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
         private System.Windows.Forms.Label lblHeaderSubtitle;
         private System.Windows.Forms.Panel panelBody;
         private System.Windows.Forms.Panel panelOverview;
-        private System.Windows.Forms.Label lblRemoteCaption;
-        private System.Windows.Forms.Label lblRemoteValue;
+        private System.Windows.Forms.Label lblTemplateStatusCaption;
+        private System.Windows.Forms.Label lblTemplateStatusValue;
         private System.Windows.Forms.Panel panelRules;
         private System.Windows.Forms.Label lblRulesTitle;
 
@@ -31,8 +31,8 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
             this.panelRules = new System.Windows.Forms.Panel();
             this.lblRulesTitle = new System.Windows.Forms.Label();
             this.panelOverview = new System.Windows.Forms.Panel();
-            this.lblRemoteValue = new System.Windows.Forms.Label();
-            this.lblRemoteCaption = new System.Windows.Forms.Label();
+            this.lblTemplateStatusValue = new System.Windows.Forms.Label();
+            this.lblTemplateStatusCaption = new System.Windows.Forms.Label();
             this.panelHeader = new System.Windows.Forms.Panel();
             this.lblHeaderSubtitle = new System.Windows.Forms.Label();
             this.lblHeaderTitle = new System.Windows.Forms.Label();
@@ -83,8 +83,8 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
             // 
             // panelOverview
             // 
-            this.panelOverview.Controls.Add(this.lblRemoteValue);
-            this.panelOverview.Controls.Add(this.lblRemoteCaption);
+            this.panelOverview.Controls.Add(this.lblTemplateStatusValue);
+            this.panelOverview.Controls.Add(this.lblTemplateStatusCaption);
             this.panelOverview.Dock = System.Windows.Forms.DockStyle.Top;
             this.panelOverview.Location = new System.Drawing.Point(0, 0);
             this.panelOverview.Name = "panelOverview";
@@ -93,14 +93,14 @@ namespace ExcelCalibrationAddin.Vsto.TaskPane
             // 
             // overview labels
             // 
-            this.lblRemoteValue.Location = new System.Drawing.Point(16, 144);
-            this.lblRemoteValue.Name = "lblRemoteValue";
-            this.lblRemoteValue.Size = new System.Drawing.Size(380, 24);
-            this.lblRemoteValue.TabIndex = 5;
-            this.lblRemoteCaption.Location = new System.Drawing.Point(16, 124);
-            this.lblRemoteCaption.Name = "lblRemoteCaption";
-            this.lblRemoteCaption.Size = new System.Drawing.Size(380, 18);
-            this.lblRemoteCaption.TabIndex = 4;
+            this.lblTemplateStatusValue.Location = new System.Drawing.Point(16, 144);
+            this.lblTemplateStatusValue.Name = "lblTemplateStatusValue";
+            this.lblTemplateStatusValue.Size = new System.Drawing.Size(380, 24);
+            this.lblTemplateStatusValue.TabIndex = 5;
+            this.lblTemplateStatusCaption.Location = new System.Drawing.Point(16, 124);
+            this.lblTemplateStatusCaption.Name = "lblTemplateStatusCaption";
+            this.lblTemplateStatusCaption.Size = new System.Drawing.Size(380, 18);
+            this.lblTemplateStatusCaption.TabIndex = 4;
             // 
             // panelHeader
             // 

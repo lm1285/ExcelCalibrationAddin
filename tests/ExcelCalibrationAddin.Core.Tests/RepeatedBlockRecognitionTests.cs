@@ -104,14 +104,14 @@ namespace ExcelCalibrationAddin.Core.Tests
         }
 
         [TestMethod]
-        public void SubsetMatchRejectsDifferentDeletionPatternAcrossBlocks()
+        public void SubsetMatchAllowsMissingItemsByDefaultIndependentlyAcrossBlocks()
         {
             var repository = CreateRepository();
             repository.SaveTemplate("Five-in-one", Fingerprint("five"), BuildRules(6, 3));
             var current = BuildRules(2, 2);
             current.Add(BuildRule(2, 3, 3));
 
-            Assert.IsNull(repository.FindBestSubsetMatch(current));
+            Assert.IsNotNull(repository.FindBestSubsetMatch(current));
         }
 
         private static List<MeasurementRule> BuildRules(int blockCount, int itemCount)
@@ -138,6 +138,12 @@ namespace ExcelCalibrationAddin.Core.Tests
             {
                 FieldName = "calibration item " + item,
                 FieldAlias = "calibration item " + item,
+                MatchContract = new TemplateItemMatchContract
+                {
+                    ItemKey = "block:" + block + "/item:" + item,
+                    StructureHash = "verified-item-" + item,
+                    EvidenceComplete = true
+                },
                 TargetRange = Range(block * 10 + item, block * 10 + item),
                 FixedStandardValue = 10,
                 FixedMpe = 1,

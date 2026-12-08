@@ -1,0 +1,1198 @@
+{
+  "SchemaVersion": 1,
+  "OperationId": "146467df14bd48b180ecf1106a5f79a6",
+  "AlgorithmVersion": "local-generation-2026-10-24-v1",
+  "AddinVersion": "probe",
+  "Workbook": "傅立叶_生成验证副本.xlsx",
+  "TemplateFingerprint": null,
+  "StartedAtUtc": "2026-10-24T08:57:54.7847129Z",
+  "UpdatedAtUtc": "2026-10-24T08:57:55.8516609Z",
+  "Status": "Committed",
+  "Diagnostic": null,
+  "Attempts": [
+    {
+      "Number": 1,
+      "PreparedAtUtc": "2026-10-24T08:57:55.3443436Z",
+      "Candidates": [
+        {
+          "Rule": {
+            "MatchContract": null,
+            "FieldName": "二、波数示值误差及重复性",
+            "FieldAlias": "",
+            "BlockOrdinal": null,
+            "BlockRuleOrdinal": null,
+            "BlockRange": null,
+            "BlockStructureSignature": "",
+            "BlockItemStructureSignature": "",
+            "TargetRange": {
+              "SheetName": "原始记录",
+              "StartRow": 5,
+              "StartColumn": 9,
+              "EndRow": 7,
+              "EndColumn": 33
+            },
+            "ErrorType": 0,
+            "FillMode": 0,
+            "DistributionMode": 0,
+            "FormatRule": {
+              "DecimalPlaces": 2,
+              "DecimalPlacesExplicitlyConfigured": false,
+              "IsScientificNotation": false,
+              "IsPercentage": false,
+              "UnitSuffix": "",
+              "RawNumberFormat": ""
+            },
+            "SetpointSource": null,
+            "StandardValueSource": {
+              "Name": "",
+              "Range": {
+                "SheetName": "原始记录",
+                "StartRow": 4,
+                "StartColumn": 9,
+                "EndRow": 4,
+                "EndColumn": 33
+              },
+              "ValuePattern": ""
+            },
+            "AverageSource": {
+              "Name": "",
+              "Range": {
+                "SheetName": "原始记录",
+                "StartRow": 8,
+                "StartColumn": 9,
+                "EndRow": 8,
+                "EndColumn": 33
+              },
+              "ValuePattern": ""
+            },
+            "ErrorSource": {
+              "Name": "",
+              "Range": {
+                "SheetName": "原始记录",
+                "StartRow": 9,
+                "StartColumn": 9,
+                "EndRow": 9,
+                "EndColumn": 33
+              },
+              "ValuePattern": ""
+            },
+            "MpeSource": {
+              "Name": "",
+              "Range": {
+                "SheetName": "原始记录",
+                "StartRow": 11,
+                "StartColumn": 9,
+                "EndRow": 11,
+                "EndColumn": 33
+              },
+              "ValuePattern": "mpe:absolute:scale=1"
+            },
+            "RangeSource": null,
+            "UncertaintySource": null,
+            "ResultSource": {
+              "Name": "",
+              "Range": {
+                "SheetName": "原始记录",
+                "StartRow": 12,
+                "StartColumn": 9,
+                "EndRow": 12,
+                "EndColumn": 33
+              },
+              "ValuePattern": ""
+            },
+            "FixedStandardValue": 3026.15,
+            "ManualStandardValues": [],
+            "FixedMpe": 5.0,
+            "FixedNegativeTolerance": null,
+            "FixedPositiveTolerance": null,
+            "RequirementOperator": 0,
+            "FixedReferenceRange": null,
+            "MeasurementLowerBound": null,
+            "MeasurementUpperBound": null,
+            "WritableCells": [
+              {
+                "Row": 5,
+                "Column": 9
+              },
+              {
+                "Row": 5,
+                "Column": 14
+              },
+              {
+                "Row": 5,
+                "Column": 19
+              },
+              {
+                "Row": 5,
+                "Column": 24
+              },
+              {
+                "Row": 5,
+                "Column": 29
+              },
+              {
+                "Row": 6,
+                "Column": 9
+              },
+              {
+                "Row": 6,
+                "Column": 14
+              },
+              {
+                "Row": 6,
+                "Column": 19
+              },
+              {
+                "Row": 6,
+                "Column": 24
+              },
+              {
+                "Row": 6,
+                "Column": 29
+              },
+              {
+                "Row": 7,
+                "Column": 9
+              },
+              {
+                "Row": 7,
+                "Column": 14
+              },
+              {
+                "Row": 7,
+                "Column": 19
+              },
+              {
+                "Row": 7,
+                "Column": 24
+              },
+              {
+                "Row": 7,
+                "Column": 29
+              }
+            ],
+            "RowMappings": [
+              {
+                "Row": 5,
+                "RowOrdinal": 1,
+                "StandardValueOrdinal": 1,
+                "RepeatMeasurementOrdinal": null,
+                "AssociationKey": "二、波数示值误差及重复性|point:1",
+                "SetpointValueRange": null,
+                "StandardValueRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 4,
+                  "StartColumn": 9,
+                  "EndRow": 4,
+                  "EndColumn": 13
+                },
+                "MeasurementCells": [
+                  {
+                    "Row": 5,
+                    "Column": 9
+                  },
+                  {
+                    "Row": 6,
+                    "Column": 9
+                  },
+                  {
+                    "Row": 7,
+                    "Column": 9
+                  }
+                ],
+                "AverageRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 8,
+                  "StartColumn": 9,
+                  "EndRow": 8,
+                  "EndColumn": 13
+                },
+                "ErrorRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 9,
+                  "StartColumn": 9,
+                  "EndRow": 9,
+                  "EndColumn": 13
+                },
+                "TechnicalRequirementRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 11,
+                  "StartColumn": 9,
+                  "EndRow": 11,
+                  "EndColumn": 13
+                },
+                "RangeValueRange": null,
+                "UncertaintyRange": null,
+                "ResultRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 12,
+                  "StartColumn": 9,
+                  "EndRow": 12,
+                  "EndColumn": 13
+                },
+                "AdditionalJudgementConstraints": [
+                  {
+                    "Name": "波数重复性",
+                    "ErrorSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 10,
+                        "StartColumn": 9,
+                        "EndRow": 10,
+                        "EndColumn": 13
+                      },
+                      "ValuePattern": ""
+                    },
+                    "MpeSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 14,
+                        "StartColumn": 9,
+                        "EndRow": 14,
+                        "EndColumn": 13
+                      },
+                      "ValuePattern": "mpe:absolute:scale=1"
+                    },
+                    "ResultSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 15,
+                        "StartColumn": 9,
+                        "EndRow": 15,
+                        "EndColumn": 13
+                      },
+                      "ValuePattern": ""
+                    },
+                    "ErrorType": 0,
+                    "FixedMpe": 2.5,
+                    "FixedNegativeTolerance": null,
+                    "FixedPositiveTolerance": null,
+                    "RequirementOperator": 0,
+                    "ErrorFormula": {
+                      "HasFormula": true,
+                      "Formula": "=MAX(I5:I7)-MIN(I5:I7)",
+                      "ReferencesMeasurement": true,
+                      "ReferencesStandardValue": false,
+                      "ReferencesAverage": false,
+                      "AverageFormulaResolved": false,
+                      "AverageFormula": "",
+                      "TechnicalRequirementFormulaResolved": false,
+                      "TechnicalRequirementFormula": "",
+                      "UncertaintyFormulaResolved": false,
+                      "UncertaintyFormula": "",
+                      "ResultFormulaResolved": true,
+                      "ResultFormula": "=IF(ABS(I10)<=I14,\"P\",\"F\")",
+                      "Scale": 0,
+                      "FormulaMultipliesBy100": false,
+                      "FormulaDividesByReferenceRange": false,
+                      "DependencyRanges": [
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 5,
+                          "StartColumn": 9,
+                          "EndRow": 7,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 10,
+                          "StartColumn": 9,
+                          "EndRow": 10,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 14,
+                          "StartColumn": 9,
+                          "EndRow": 14,
+                          "EndColumn": 9
+                        }
+                      ],
+                      "UnresolvedDependencies": []
+                    }
+                  }
+                ],
+                "IsComplete": true,
+                "StatusMessage": "逻辑测量点映射完整",
+                "RecognitionError": ""
+              },
+              {
+                "Row": 5,
+                "RowOrdinal": 2,
+                "StandardValueOrdinal": 2,
+                "RepeatMeasurementOrdinal": null,
+                "AssociationKey": "二、波数示值误差及重复性|point:2",
+                "SetpointValueRange": null,
+                "StandardValueRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 4,
+                  "StartColumn": 14,
+                  "EndRow": 4,
+                  "EndColumn": 18
+                },
+                "MeasurementCells": [
+                  {
+                    "Row": 5,
+                    "Column": 14
+                  },
+                  {
+                    "Row": 6,
+                    "Column": 14
+                  },
+                  {
+                    "Row": 7,
+                    "Column": 14
+                  }
+                ],
+                "AverageRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 8,
+                  "StartColumn": 14,
+                  "EndRow": 8,
+                  "EndColumn": 18
+                },
+                "ErrorRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 9,
+                  "StartColumn": 14,
+                  "EndRow": 9,
+                  "EndColumn": 18
+                },
+                "TechnicalRequirementRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 11,
+                  "StartColumn": 14,
+                  "EndRow": 11,
+                  "EndColumn": 18
+                },
+                "RangeValueRange": null,
+                "UncertaintyRange": null,
+                "ResultRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 12,
+                  "StartColumn": 14,
+                  "EndRow": 12,
+                  "EndColumn": 18
+                },
+                "AdditionalJudgementConstraints": [
+                  {
+                    "Name": "波数重复性",
+                    "ErrorSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 10,
+                        "StartColumn": 14,
+                        "EndRow": 10,
+                        "EndColumn": 18
+                      },
+                      "ValuePattern": ""
+                    },
+                    "MpeSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 14,
+                        "StartColumn": 14,
+                        "EndRow": 14,
+                        "EndColumn": 18
+                      },
+                      "ValuePattern": "mpe:absolute:scale=1"
+                    },
+                    "ResultSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 15,
+                        "StartColumn": 14,
+                        "EndRow": 15,
+                        "EndColumn": 18
+                      },
+                      "ValuePattern": ""
+                    },
+                    "ErrorType": 0,
+                    "FixedMpe": 2.5,
+                    "FixedNegativeTolerance": null,
+                    "FixedPositiveTolerance": null,
+                    "RequirementOperator": 0,
+                    "ErrorFormula": {
+                      "HasFormula": true,
+                      "Formula": "=MAX(I5:I7)-MIN(I5:I7)",
+                      "ReferencesMeasurement": true,
+                      "ReferencesStandardValue": false,
+                      "ReferencesAverage": false,
+                      "AverageFormulaResolved": false,
+                      "AverageFormula": "",
+                      "TechnicalRequirementFormulaResolved": false,
+                      "TechnicalRequirementFormula": "",
+                      "UncertaintyFormulaResolved": false,
+                      "UncertaintyFormula": "",
+                      "ResultFormulaResolved": true,
+                      "ResultFormula": "=IF(ABS(I10)<=I14,\"P\",\"F\")",
+                      "Scale": 0,
+                      "FormulaMultipliesBy100": false,
+                      "FormulaDividesByReferenceRange": false,
+                      "DependencyRanges": [
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 5,
+                          "StartColumn": 9,
+                          "EndRow": 7,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 10,
+                          "StartColumn": 9,
+                          "EndRow": 10,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 14,
+                          "StartColumn": 9,
+                          "EndRow": 14,
+                          "EndColumn": 9
+                        }
+                      ],
+                      "UnresolvedDependencies": []
+                    }
+                  }
+                ],
+                "IsComplete": true,
+                "StatusMessage": "逻辑测量点映射完整",
+                "RecognitionError": ""
+              },
+              {
+                "Row": 5,
+                "RowOrdinal": 3,
+                "StandardValueOrdinal": 3,
+                "RepeatMeasurementOrdinal": null,
+                "AssociationKey": "二、波数示值误差及重复性|point:3",
+                "SetpointValueRange": null,
+                "StandardValueRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 4,
+                  "StartColumn": 19,
+                  "EndRow": 4,
+                  "EndColumn": 23
+                },
+                "MeasurementCells": [
+                  {
+                    "Row": 5,
+                    "Column": 19
+                  },
+                  {
+                    "Row": 6,
+                    "Column": 19
+                  },
+                  {
+                    "Row": 7,
+                    "Column": 19
+                  }
+                ],
+                "AverageRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 8,
+                  "StartColumn": 19,
+                  "EndRow": 8,
+                  "EndColumn": 23
+                },
+                "ErrorRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 9,
+                  "StartColumn": 19,
+                  "EndRow": 9,
+                  "EndColumn": 23
+                },
+                "TechnicalRequirementRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 11,
+                  "StartColumn": 19,
+                  "EndRow": 11,
+                  "EndColumn": 23
+                },
+                "RangeValueRange": null,
+                "UncertaintyRange": null,
+                "ResultRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 12,
+                  "StartColumn": 19,
+                  "EndRow": 12,
+                  "EndColumn": 23
+                },
+                "AdditionalJudgementConstraints": [
+                  {
+                    "Name": "波数重复性",
+                    "ErrorSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 10,
+                        "StartColumn": 19,
+                        "EndRow": 10,
+                        "EndColumn": 23
+                      },
+                      "ValuePattern": ""
+                    },
+                    "MpeSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 14,
+                        "StartColumn": 19,
+                        "EndRow": 14,
+                        "EndColumn": 23
+                      },
+                      "ValuePattern": "mpe:absolute:scale=1"
+                    },
+                    "ResultSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 15,
+                        "StartColumn": 19,
+                        "EndRow": 15,
+                        "EndColumn": 23
+                      },
+                      "ValuePattern": ""
+                    },
+                    "ErrorType": 0,
+                    "FixedMpe": 2.5,
+                    "FixedNegativeTolerance": null,
+                    "FixedPositiveTolerance": null,
+                    "RequirementOperator": 0,
+                    "ErrorFormula": {
+                      "HasFormula": true,
+                      "Formula": "=MAX(I5:I7)-MIN(I5:I7)",
+                      "ReferencesMeasurement": true,
+                      "ReferencesStandardValue": false,
+                      "ReferencesAverage": false,
+                      "AverageFormulaResolved": false,
+                      "AverageFormula": "",
+                      "TechnicalRequirementFormulaResolved": false,
+                      "TechnicalRequirementFormula": "",
+                      "UncertaintyFormulaResolved": false,
+                      "UncertaintyFormula": "",
+                      "ResultFormulaResolved": true,
+                      "ResultFormula": "=IF(ABS(I10)<=I14,\"P\",\"F\")",
+                      "Scale": 0,
+                      "FormulaMultipliesBy100": false,
+                      "FormulaDividesByReferenceRange": false,
+                      "DependencyRanges": [
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 5,
+                          "StartColumn": 9,
+                          "EndRow": 7,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 10,
+                          "StartColumn": 9,
+                          "EndRow": 10,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 14,
+                          "StartColumn": 9,
+                          "EndRow": 14,
+                          "EndColumn": 9
+                        }
+                      ],
+                      "UnresolvedDependencies": []
+                    }
+                  }
+                ],
+                "IsComplete": true,
+                "StatusMessage": "逻辑测量点映射完整",
+                "RecognitionError": ""
+              },
+              {
+                "Row": 5,
+                "RowOrdinal": 4,
+                "StandardValueOrdinal": 4,
+                "RepeatMeasurementOrdinal": null,
+                "AssociationKey": "二、波数示值误差及重复性|point:4",
+                "SetpointValueRange": null,
+                "StandardValueRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 4,
+                  "StartColumn": 24,
+                  "EndRow": 4,
+                  "EndColumn": 28
+                },
+                "MeasurementCells": [
+                  {
+                    "Row": 5,
+                    "Column": 24
+                  },
+                  {
+                    "Row": 6,
+                    "Column": 24
+                  },
+                  {
+                    "Row": 7,
+                    "Column": 24
+                  }
+                ],
+                "AverageRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 8,
+                  "StartColumn": 24,
+                  "EndRow": 8,
+                  "EndColumn": 28
+                },
+                "ErrorRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 9,
+                  "StartColumn": 24,
+                  "EndRow": 9,
+                  "EndColumn": 28
+                },
+                "TechnicalRequirementRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 11,
+                  "StartColumn": 24,
+                  "EndRow": 11,
+                  "EndColumn": 28
+                },
+                "RangeValueRange": null,
+                "UncertaintyRange": null,
+                "ResultRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 12,
+                  "StartColumn": 24,
+                  "EndRow": 12,
+                  "EndColumn": 28
+                },
+                "AdditionalJudgementConstraints": [
+                  {
+                    "Name": "波数重复性",
+                    "ErrorSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 10,
+                        "StartColumn": 24,
+                        "EndRow": 10,
+                        "EndColumn": 28
+                      },
+                      "ValuePattern": ""
+                    },
+                    "MpeSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 14,
+                        "StartColumn": 24,
+                        "EndRow": 14,
+                        "EndColumn": 28
+                      },
+                      "ValuePattern": "mpe:absolute:scale=1"
+                    },
+                    "ResultSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 15,
+                        "StartColumn": 24,
+                        "EndRow": 15,
+                        "EndColumn": 28
+                      },
+                      "ValuePattern": ""
+                    },
+                    "ErrorType": 0,
+                    "FixedMpe": 2.5,
+                    "FixedNegativeTolerance": null,
+                    "FixedPositiveTolerance": null,
+                    "RequirementOperator": 0,
+                    "ErrorFormula": {
+                      "HasFormula": true,
+                      "Formula": "=MAX(I5:I7)-MIN(I5:I7)",
+                      "ReferencesMeasurement": true,
+                      "ReferencesStandardValue": false,
+                      "ReferencesAverage": false,
+                      "AverageFormulaResolved": false,
+                      "AverageFormula": "",
+                      "TechnicalRequirementFormulaResolved": false,
+                      "TechnicalRequirementFormula": "",
+                      "UncertaintyFormulaResolved": false,
+                      "UncertaintyFormula": "",
+                      "ResultFormulaResolved": true,
+                      "ResultFormula": "=IF(ABS(I10)<=I14,\"P\",\"F\")",
+                      "Scale": 0,
+                      "FormulaMultipliesBy100": false,
+                      "FormulaDividesByReferenceRange": false,
+                      "DependencyRanges": [
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 5,
+                          "StartColumn": 9,
+                          "EndRow": 7,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 10,
+                          "StartColumn": 9,
+                          "EndRow": 10,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 14,
+                          "StartColumn": 9,
+                          "EndRow": 14,
+                          "EndColumn": 9
+                        }
+                      ],
+                      "UnresolvedDependencies": []
+                    }
+                  }
+                ],
+                "IsComplete": true,
+                "StatusMessage": "逻辑测量点映射完整",
+                "RecognitionError": ""
+              },
+              {
+                "Row": 5,
+                "RowOrdinal": 5,
+                "StandardValueOrdinal": 5,
+                "RepeatMeasurementOrdinal": null,
+                "AssociationKey": "二、波数示值误差及重复性|point:5",
+                "SetpointValueRange": null,
+                "StandardValueRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 4,
+                  "StartColumn": 29,
+                  "EndRow": 4,
+                  "EndColumn": 33
+                },
+                "MeasurementCells": [
+                  {
+                    "Row": 5,
+                    "Column": 29
+                  },
+                  {
+                    "Row": 6,
+                    "Column": 29
+                  },
+                  {
+                    "Row": 7,
+                    "Column": 29
+                  }
+                ],
+                "AverageRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 8,
+                  "StartColumn": 29,
+                  "EndRow": 8,
+                  "EndColumn": 33
+                },
+                "ErrorRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 9,
+                  "StartColumn": 29,
+                  "EndRow": 9,
+                  "EndColumn": 33
+                },
+                "TechnicalRequirementRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 11,
+                  "StartColumn": 29,
+                  "EndRow": 11,
+                  "EndColumn": 33
+                },
+                "RangeValueRange": null,
+                "UncertaintyRange": null,
+                "ResultRange": {
+                  "SheetName": "原始记录",
+                  "StartRow": 12,
+                  "StartColumn": 29,
+                  "EndRow": 12,
+                  "EndColumn": 33
+                },
+                "AdditionalJudgementConstraints": [
+                  {
+                    "Name": "波数重复性",
+                    "ErrorSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 10,
+                        "StartColumn": 29,
+                        "EndRow": 10,
+                        "EndColumn": 33
+                      },
+                      "ValuePattern": ""
+                    },
+                    "MpeSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 14,
+                        "StartColumn": 29,
+                        "EndRow": 14,
+                        "EndColumn": 33
+                      },
+                      "ValuePattern": "mpe:absolute:scale=1"
+                    },
+                    "ResultSource": {
+                      "Name": "",
+                      "Range": {
+                        "SheetName": "原始记录",
+                        "StartRow": 15,
+                        "StartColumn": 29,
+                        "EndRow": 15,
+                        "EndColumn": 33
+                      },
+                      "ValuePattern": ""
+                    },
+                    "ErrorType": 0,
+                    "FixedMpe": 2.5,
+                    "FixedNegativeTolerance": null,
+                    "FixedPositiveTolerance": null,
+                    "RequirementOperator": 0,
+                    "ErrorFormula": {
+                      "HasFormula": true,
+                      "Formula": "=MAX(I5:I7)-MIN(I5:I7)",
+                      "ReferencesMeasurement": true,
+                      "ReferencesStandardValue": false,
+                      "ReferencesAverage": false,
+                      "AverageFormulaResolved": false,
+                      "AverageFormula": "",
+                      "TechnicalRequirementFormulaResolved": false,
+                      "TechnicalRequirementFormula": "",
+                      "UncertaintyFormulaResolved": false,
+                      "UncertaintyFormula": "",
+                      "ResultFormulaResolved": true,
+                      "ResultFormula": "=IF(ABS(I10)<=I14,\"P\",\"F\")",
+                      "Scale": 0,
+                      "FormulaMultipliesBy100": false,
+                      "FormulaDividesByReferenceRange": false,
+                      "DependencyRanges": [
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 5,
+                          "StartColumn": 9,
+                          "EndRow": 7,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 10,
+                          "StartColumn": 9,
+                          "EndRow": 10,
+                          "EndColumn": 9
+                        },
+                        {
+                          "SheetName": "原始记录",
+                          "StartRow": 14,
+                          "StartColumn": 9,
+                          "EndRow": 14,
+                          "EndColumn": 9
+                        }
+                      ],
+                      "UnresolvedDependencies": []
+                    }
+                  }
+                ],
+                "IsComplete": true,
+                "StatusMessage": "逻辑测量点映射完整",
+                "RecognitionError": ""
+              }
+            ],
+            "GroupSize": 15,
+            "IsEnabled": true,
+            "PositiveDirectionOnly": false,
+            "NegativeDirectionOnly": false,
+            "GenerationCoefficientOverride": null,
+            "GenerationSettings": null,
+            "ErrorFormula": {
+              "HasFormula": true,
+              "Formula": "=I8-I4",
+              "ReferencesMeasurement": false,
+              "ReferencesStandardValue": true,
+              "ReferencesAverage": true,
+              "AverageFormulaResolved": true,
+              "AverageFormula": "=AVERAGE(I5:M7)",
+              "TechnicalRequirementFormulaResolved": false,
+              "TechnicalRequirementFormula": "",
+              "UncertaintyFormulaResolved": false,
+              "UncertaintyFormula": "",
+              "ResultFormulaResolved": true,
+              "ResultFormula": "=IF(ABS(I9)<=I11,\"P\",\"F\")",
+              "Scale": 0,
+              "FormulaMultipliesBy100": false,
+              "FormulaDividesByReferenceRange": false,
+              "DependencyRanges": [
+                {
+                  "SheetName": "原始记录",
+                  "StartRow": 8,
+                  "StartColumn": 9,
+                  "EndRow": 8,
+                  "EndColumn": 9
+                },
+                {
+                  "SheetName": "原始记录",
+                  "StartRow": 4,
+                  "StartColumn": 9,
+                  "EndRow": 4,
+                  "EndColumn": 9
+                },
+                {
+                  "SheetName": "原始记录",
+                  "StartRow": 5,
+                  "StartColumn": 9,
+                  "EndRow": 7,
+                  "EndColumn": 13
+                },
+                {
+                  "SheetName": "原始记录",
+                  "StartRow": 9,
+                  "StartColumn": 9,
+                  "EndRow": 9,
+                  "EndColumn": 9
+                },
+                {
+                  "SheetName": "原始记录",
+                  "StartRow": 11,
+                  "StartColumn": 9,
+                  "EndRow": 11,
+                  "EndColumn": 9
+                }
+              ],
+              "UnresolvedDependencies": []
+            },
+            "AdditionalJudgementConstraints": [
+              {
+                "Name": "波数重复性",
+                "ErrorSource": {
+                  "Name": "",
+                  "Range": {
+                    "SheetName": "原始记录",
+                    "StartRow": 10,
+                    "StartColumn": 9,
+                    "EndRow": 10,
+                    "EndColumn": 33
+                  },
+                  "ValuePattern": ""
+                },
+                "MpeSource": {
+                  "Name": "",
+                  "Range": {
+                    "SheetName": "原始记录",
+                    "StartRow": 14,
+                    "StartColumn": 9,
+                    "EndRow": 14,
+                    "EndColumn": 33
+                  },
+                  "ValuePattern": "mpe:absolute:scale=1"
+                },
+                "ResultSource": {
+                  "Name": "",
+                  "Range": {
+                    "SheetName": "原始记录",
+                    "StartRow": 15,
+                    "StartColumn": 9,
+                    "EndRow": 15,
+                    "EndColumn": 33
+                  },
+                  "ValuePattern": ""
+                },
+                "ErrorType": 0,
+                "FixedMpe": 2.5,
+                "FixedNegativeTolerance": null,
+                "FixedPositiveTolerance": null,
+                "RequirementOperator": 0,
+                "ErrorFormula": {
+                  "HasFormula": true,
+                  "Formula": "=MAX(I5:I7)-MIN(I5:I7)",
+                  "ReferencesMeasurement": true,
+                  "ReferencesStandardValue": false,
+                  "ReferencesAverage": false,
+                  "AverageFormulaResolved": false,
+                  "AverageFormula": "",
+                  "TechnicalRequirementFormulaResolved": false,
+                  "TechnicalRequirementFormula": "",
+                  "UncertaintyFormulaResolved": false,
+                  "UncertaintyFormula": "",
+                  "ResultFormulaResolved": true,
+                  "ResultFormula": "=IF(ABS(I10)<=I14,\"P\",\"F\")",
+                  "Scale": 0,
+                  "FormulaMultipliesBy100": false,
+                  "FormulaDividesByReferenceRange": false,
+                  "DependencyRanges": [
+                    {
+                      "SheetName": "原始记录",
+                      "StartRow": 5,
+                      "StartColumn": 9,
+                      "EndRow": 7,
+                      "EndColumn": 9
+                    },
+                    {
+                      "SheetName": "原始记录",
+                      "StartRow": 10,
+                      "StartColumn": 9,
+                      "EndRow": 10,
+                      "EndColumn": 9
+                    },
+                    {
+                      "SheetName": "原始记录",
+                      "StartRow": 14,
+                      "StartColumn": 9,
+                      "EndRow": 14,
+                      "EndColumn": 9
+                    }
+                  ],
+                  "UnresolvedDependencies": []
+                }
+              }
+            ],
+            "RecognitionError": "",
+            "TemplateDefinition": null
+          },
+          "TargetRange": {
+            "SheetName": "原始记录",
+            "StartRow": 5,
+            "StartColumn": 9,
+            "EndRow": 7,
+            "EndColumn": 33
+          },
+          "DisplayValues": [
+            "3028.41",
+            "3028.47",
+            "3028.50",
+            "2852.76",
+            "2852.89",
+            "2852.99",
+            "1600.67",
+            "1600.65",
+            "1600.63",
+            "1027.82",
+            "1027.80",
+            "1027.78",
+            "906.40",
+            "906.38",
+            "906.36"
+          ],
+          "RawValues": [
+            3028.41,
+            3028.47,
+            3028.5,
+            2852.76,
+            2852.89,
+            2852.99,
+            1600.67,
+            1600.65,
+            1600.63,
+            1027.82,
+            1027.8,
+            1027.78,
+            906.4,
+            906.38,
+            906.36
+          ],
+          "WritableCells": [
+            {
+              "Row": 5,
+              "Column": 9
+            },
+            {
+              "Row": 6,
+              "Column": 9
+            },
+            {
+              "Row": 7,
+              "Column": 9
+            },
+            {
+              "Row": 5,
+              "Column": 14
+            },
+            {
+              "Row": 6,
+              "Column": 14
+            },
+            {
+              "Row": 7,
+              "Column": 14
+            },
+            {
+              "Row": 5,
+              "Column": 19
+            },
+            {
+              "Row": 6,
+              "Column": 19
+            },
+            {
+              "Row": 7,
+              "Column": 19
+            },
+            {
+              "Row": 5,
+              "Column": 24
+            },
+            {
+              "Row": 6,
+              "Column": 24
+            },
+            {
+              "Row": 7,
+              "Column": 24
+            },
+            {
+              "Row": 5,
+              "Column": 29
+            },
+            {
+              "Row": 6,
+              "Column": 29
+            },
+            {
+              "Row": 7,
+              "Column": 29
+            }
+          ],
+          "WarningMessages": [],
+          "ConfigurationSnapshot": "{\"ConfigurationVersion\":\"local-v1\",\"SelectedPreset\":\"常规\",\"OverriddenProperties\":null,\"GenerateShortcutKey\":\"F6\",\"DefaultDistribution\":\"Normal\",\"ResultCalculationMethod\":\"FormulaBackCalculation\",\"StandardValueReference\":\"RecognizedStandardValueRange\",\"DirectUpperLimitTargetRatio\":0.2,\"DirectLowerLimitTargetRatio\":1.1,\"DirectLimitRelativeFluctuation\":0.0,\"UseSameDeviationDirection\":true,\"UseIndependentDeviationControl\":true,\"UnifiedErrorMinimumCoefficient\":0.2,\"UnifiedErrorMaximumCoefficient\":0.8,\"PositiveErrorMinimumCoefficient\":0.2,\"PositiveErrorMaximumCoefficient\":0.8,\"NegativeErrorMinimumCoefficient\":0.2,\"NegativeErrorMaximumCoefficient\":0.8,\"AbsoluteErrorMinimumCoefficient\":0.35,\"AbsoluteErrorMaximumCoefficient\":0.8,\"MinimumRequirementMinimumCoefficient\":1.1,\"MinimumRequirementMaximumCoefficient\":1.3,\"MeasurementGroupMinimumFluctuationCoefficient\":0.01,\"MeasurementGroupMaximumFluctuationCoefficient\":0.06,\"ResultGroupMinimumFluctuationCoefficient\":0.0,\"ResultGroupMaximumFluctuationCoefficient\":0.2,\"ResponseTimeThresholdSeconds\":180.0,\"ResponseTimeBelowThresholdMaximumDifferenceSeconds\":5.0,\"ResponseTimeAboveThresholdMaximumDifferenceSeconds\":7.0}",
+          "ConfigurationSources": {
+            "SelectedPreset": "全局",
+            "GenerateShortcutKey": "全局",
+            "DefaultDistribution": "全局",
+            "ResultCalculationMethod": "全局",
+            "StandardValueReference": "全局",
+            "DirectUpperLimitTargetRatio": "全局",
+            "DirectLowerLimitTargetRatio": "全局",
+            "DirectLimitRelativeFluctuation": "全局",
+            "UseSameDeviationDirection": "全局",
+            "UseIndependentDeviationControl": "全局",
+            "UnifiedErrorMinimumCoefficient": "全局",
+            "UnifiedErrorMaximumCoefficient": "全局",
+            "PositiveErrorMinimumCoefficient": "全局",
+            "PositiveErrorMaximumCoefficient": "全局",
+            "NegativeErrorMinimumCoefficient": "全局",
+            "NegativeErrorMaximumCoefficient": "全局",
+            "AbsoluteErrorMinimumCoefficient": "全局",
+            "AbsoluteErrorMaximumCoefficient": "全局",
+            "MinimumRequirementMinimumCoefficient": "全局",
+            "MinimumRequirementMaximumCoefficient": "全局",
+            "UseDecimalPlacesForResolution": "全局",
+            "ResponseTimeThresholdSeconds": "全局",
+            "ResponseTimeBelowThresholdMaximumDifferenceSeconds": "全局",
+            "ResponseTimeAboveThresholdMaximumDifferenceSeconds": "全局"
+          }
+        }
+      ],
+      "Status": "Committed",
+      "Diagnostic": null
+    }
+  ]
+}

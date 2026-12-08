@@ -11,7 +11,8 @@ namespace ExcelCalibrationAddin.Host.Interop
             dynamic worksheet,
             Contracts.CellRange range,
             IReadOnlyList<Contracts.CellAddress> writableCells,
-            IReadOnlyList<string> values)
+            IReadOnlyList<object> values,
+            bool allowFormulaBatch)
         {
             var cells = (writableCells ?? new List<Contracts.CellAddress>())
                 .Where(cell => cell != null && cell.Row > 0 && cell.Column > 0)
@@ -29,7 +30,7 @@ namespace ExcelCalibrationAddin.Host.Interop
                 return true;
             }
 
-            if (TryWriteKnownBoundingRange(worksheet, cells, values))
+            if (allowFormulaBatch && TryWriteKnownBoundingRange(worksheet, cells, values))
             {
                 return true;
             }
@@ -53,7 +54,7 @@ namespace ExcelCalibrationAddin.Host.Interop
         private static bool TryWriteKnownBoundingRange(
             dynamic worksheet,
             IReadOnlyList<Contracts.CellAddress> cells,
-            IReadOnlyList<string> values)
+            IReadOnlyList<object> values)
         {
             if (cells.Count == 0 || cells.Count != values.Count)
             {
@@ -115,7 +116,7 @@ namespace ExcelCalibrationAddin.Host.Interop
             dynamic worksheet,
             Contracts.CellRange range,
             IReadOnlyList<Contracts.CellAddress> writableCells,
-            IReadOnlyList<string> values)
+            IReadOnlyList<object> values)
         {
             var rowCount = range.EndRow - range.StartRow + 1;
             var columnCount = range.EndColumn - range.StartColumn + 1;
@@ -142,7 +143,7 @@ namespace ExcelCalibrationAddin.Host.Interop
         private static bool TryWriteKnownRuns(
             dynamic worksheet,
             IReadOnlyList<Contracts.CellAddress> writableCells,
-            IReadOnlyList<string> values)
+            IReadOnlyList<object> values)
         {
             if (writableCells.Count != values.Count || values.Count <= 1)
             {
@@ -213,7 +214,7 @@ namespace ExcelCalibrationAddin.Host.Interop
             dynamic worksheet,
             Contracts.CellAddress start,
             Contracts.CellAddress end,
-            IReadOnlyList<string> values,
+            IReadOnlyList<object> values,
             int valueStart,
             int valueCount)
         {

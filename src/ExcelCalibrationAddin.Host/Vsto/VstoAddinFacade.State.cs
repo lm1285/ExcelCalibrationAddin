@@ -14,9 +14,10 @@ namespace ExcelCalibrationAddin.Host.Vsto
 {
     public sealed partial class VstoAddinFacade
     {
-        private AddinWorkflowController CreateController(dynamic workbook, string requestedSheetName = null)
+        private AddinWorkflowController CreateController(dynamic workbook, string requestedSheetName = null,
+            bool calculateBeforeCapture = true)
         {
-            var snapshotProvider = new ExcelInteropSnapshotProvider(workbook, requestedSheetName);
+            var snapshotProvider = new ExcelInteropSnapshotProvider(workbook, requestedSheetName, calculateBeforeCapture);
             var writer = new ExcelInteropWriter(workbook);
             var orchestrator = _bootstrapper.CreateWorkflowOrchestrator(snapshotProvider, writer);
             return new AddinWorkflowController(
@@ -39,16 +40,15 @@ namespace ExcelCalibrationAddin.Host.Vsto
             {
                 WorkbookName = result.Recognition.Snapshot.WorkbookName,
                 ExactFingerprint = result.Recognition.Fingerprint.ExactFingerprint,
-                RemoteTemplateId = ResolveTemplateId(result),
-                RemoteTemplateName = ResolveTemplateName(result),
-                RemoteStatus = ResolveRemoteStatus(result, canGenerate),
-                RemoteDetail = BuildRemoteDetail(result),
+                TemplateId = ResolveTemplateId(result),
+                TemplateName = ResolveTemplateName(result),
+                TemplateStatus = ResolveTemplateStatus(result, canGenerate),
+                TemplateDetail = BuildTemplateDetail(result),
                 MatchStatus = BuildMatchStatus(result),
                 MatchStatusDetail = BuildMatchStatusDetail(result),
                 RecognitionStatusDetail = BuildRecognitionStatusDetail(result),
                 FingerprintStatusDetail = BuildFingerprintStatusDetail(result),
                 LocalMatchStatusDetail = BuildLocalMatchStatusDetail(result),
-                RemoteMatchStatusDetail = BuildRemoteMatchStatusDetail(result),
                 DraftRuleStatusDetail = BuildDraftRuleStatusDetail(result, draftRules, result.Mappings),
                 LocalTemplateStatus = result.Local?.Status,
                 LocalTemplateStatusDetail = BuildLocalTemplateStatusDetail(result),
@@ -68,18 +68,8 @@ namespace ExcelCalibrationAddin.Host.Vsto
             };
         }
 
-        private static string ResolveRemoteStatus(RecognitionAndDraftResult result, bool canGenerate)
+        private static string ResolveTemplateStatus(RecognitionAndDraftResult result, bool canGenerate)
         {
-            if (!string.IsNullOrWhiteSpace(result.Remote.ErrorMessage))
-            {
-                return "RemoteUnavailable";
-            }
-
-            if (result.Remote.Found)
-            {
-                return "Matched";
-            }
-
             if (result.Local != null)
             {
                 return canGenerate ? "Matched" : "DraftReady";
@@ -90,6 +80,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
 
         private string BuildMatchStatus(RecognitionAndDraftResult result)
         {
+            if (result.ItemMatch != null && !result.ItemMatch.Success) return "Failed";
             if (HasInactiveLocalTemplate(result))
             {
                 return "Failed";
@@ -100,6 +91,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
 
         private string BuildMatchStatusDetail(RecognitionAndDraftResult result)
         {
+            if (result.ItemMatch != null) return result.ItemMatch.Diagnostic;
             if (HasInactiveLocalTemplate(result))
             {
                 var name = ResolveTemplateName(result);
@@ -107,19 +99,9 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 return string.IsNullOrWhiteSpace(name) ? $"模板已{status}" : $"模板已{status}: {name}";
             }
 
-            if (HasBackendFailure(result))
-            {
-                return $"后端失败: {result.Remote.ErrorMessage}";
-            }
-
             if (HasFingerprintFailure(result))
             {
                 return "指纹失败: 未生成有效模板指纹。";
-            }
-
-            if (IsDevelopmentBackend())
-            {
-                return "正常: 开发环境已跳过后端阻塞检查";
             }
 
             return "正常";
@@ -132,7 +114,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 return string.Empty;
             }
 
-            return $"本地模板状态: {TranslateTemplateStatus(result.Local.Status)}; 同步状态: {TranslateSyncStatus(result.Local.LocalSyncStatus)}";
+            return $"本地模板状态: {TranslateTemplateStatus(result.Local.Status)}";
         }
 
         private static string BuildRecognitionStatusDetail(RecognitionAndDraftResult result)
@@ -150,6 +132,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
 
         private static string BuildLocalMatchStatusDetail(RecognitionAndDraftResult result)
         {
+            if (result.ItemMatch != null) return result.ItemMatch.Diagnostic;
             if (result?.Local == null)
             {
                 return "未命中: 本地模板库无精确匹配";
@@ -161,34 +144,12 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 return $"异常: 命中已{TranslateTemplateStatus(result.Local.Status)}本地模板 {name}";
             }
 
-            if (result.Local.LocalSyncStatus != TemplateSyncStatus.Synced)
-            {
-                return $"提示: 命中本地模板 {name}, 同步状态为 {TranslateSyncStatus(result.Local.LocalSyncStatus)}";
-            }
-
             if (result.Local.MatchScore < 100)
             {
                 return $"待确认: 发现相似本地模板 {name}, 不能直接用于生成";
             }
 
             return $"通过: 命中本地模板 {name}";
-        }
-
-        private static string BuildRemoteMatchStatusDetail(RecognitionAndDraftResult result)
-        {
-            if (!string.IsNullOrWhiteSpace(result?.Remote?.ErrorMessage))
-            {
-                return $"异常: 远端模板库不可用, {result.Remote.ErrorMessage}";
-            }
-
-            if (result?.Remote?.Found == true)
-            {
-                var name = string.IsNullOrWhiteSpace(result.Remote.TemplateName) ? "未命名模板" : result.Remote.TemplateName;
-                var score = result.Remote.MatchScore > 0 ? $", 分数 {result.Remote.MatchScore:F0}" : string.Empty;
-                return $"通过: 命中远端模板 {name}{score}";
-            }
-
-            return "未命中: 远端模板库无精确匹配";
         }
 
         private static string BuildDraftRuleStatusDetail(
@@ -202,7 +163,7 @@ namespace ExcelCalibrationAddin.Host.Vsto
                 return "异常: 未生成可用规则";
             }
 
-            if (result?.Local != null || result?.Remote?.Found == true)
+            if (result?.Local != null)
             {
                 return $"通过: 已加载 {ruleCount} 条模板规则";
             }

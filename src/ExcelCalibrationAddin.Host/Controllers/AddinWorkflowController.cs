@@ -1,9 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
 using ExcelCalibrationAddin.Contracts;
 using ExcelCalibrationAddin.Core.Models;
+using ExcelCalibrationAddin.Core.Repositories;
+using ExcelCalibrationAddin.Core.Services;
 using ExcelCalibrationAddin.Host.Services;
 using ExcelCalibrationAddin.Host.Recognition;
 using ExcelCalibrationAddin.Host.UseCases;
@@ -17,8 +18,6 @@ namespace ExcelCalibrationAddin.Host.Controllers
         private readonly MeasurementRuleParameterResolver _parameterResolver;
         private readonly MeasurementRuleStructureAnalyzer _structureAnalyzer = new MeasurementRuleStructureAnalyzer();
         private readonly RowMappingBuilder _rowMappingBuilder = new RowMappingBuilder();
-        private readonly TemplateFieldDefinitionBuilder _templateDefinitionBuilder =
-            new TemplateFieldDefinitionBuilder(new ExcelCalibrationAddin.Core.Services.NumberFormatInterpreter());
 
         public AddinWorkflowController(
             PluginWorkflowOrchestrator orchestrator,
@@ -30,406 +29,192 @@ namespace ExcelCalibrationAddin.Host.Controllers
             _parameterResolver = parameterResolver;
         }
 
-        public async Task<RecognitionAndDraftResult> RecognizeAsync()
-        {
-            var result = await _orchestrator.RecognizeAndMatchAsync();
-            return BuildRecognitionAndDraftResult(result);
-        }
-
-        public async Task<RecognitionAndDraftResult> RecognizeDraftAsync()
-        {
-            var result = await _orchestrator.RecognizeAndMatchAsync();
-            return BuildRecognitionAndDraftResult(result, forceDraftRules: true);
-        }
-
-        public RecognitionAndDraftResult RecognizeLocal()
+        public RecognitionAndDraftResult RecognizeLocal(
+            IReadOnlyDictionary<string, bool> textDescriptionOverrides = null, bool forceDraftRules = false)
         {
             var result = _orchestrator.RecognizeAndMatchLocal();
-            return BuildLocalTemplateGenerationResult(result);
+            return BuildRecognitionAndDraftResult(result, forceDraftRules, textDescriptionOverrides);
         }
 
-        private RecognitionAndDraftResult BuildLocalTemplateGenerationResult(RecognitionAndSyncResult result)
+        private RecognitionAndDraftResult BuildRecognitionAndDraftResult(
+            LocalRecognitionResult result,
+            bool forceDraftRules = false,
+            IReadOnlyDictionary<string, bool> textDescriptionOverrides = null)
         {
-            IReadOnlyList<MeasurementRule> matchedRules = IsStrongEnabledLocalMatch(result.Local)
-                ? result.Local.Rules
-                : null;
-            IReadOnlyList<TemplateRegionMapping> mappings;
-            IReadOnlyList<MeasurementRule> draftRules;
-            if (TryUseSavedLayout(result.Recognition?.Snapshot, matchedRules, out draftRules))
-            {
-                mappings = BuildMappingsFromRules(draftRules);
-            }
-            else
-            {
-                mappings = _draftBuilder.BuildMappings(result.Recognition);
-                var currentLayoutRules = _draftBuilder.BuildDraftRules(result.Recognition, mappings);
-                matchedRules = ResolveLocalSubsetMatch(result, currentLayoutRules, matchedRules);
-                draftRules = matchedRules != null && matchedRules.Count > 0
-                    ? RebaseRulesToCurrentLayout(matchedRules, currentLayoutRules)
-                    : new List<MeasurementRule>();
-            }
-            draftRules = _parameterResolver.Apply(result.Recognition.Snapshot, draftRules);
-            _structureAnalyzer.Apply(result.Recognition.Snapshot, draftRules);
-            draftRules = _parameterResolver.Apply(result.Recognition.Snapshot, draftRules);
-            PopulateWritableCells(result.Recognition.Snapshot, draftRules);
-            _rowMappingBuilder.Apply(result.Recognition.Snapshot, draftRules);
-
-            return new RecognitionAndDraftResult
-            {
-                Recognition = result.Recognition,
-                Remote = result.Remote,
-                Local = result.Local,
-                Mappings = mappings,
-                DraftRules = draftRules
-            };
-        }
-
-        private bool TryUseSavedLayout(
-            WorkbookSnapshot snapshot,
-            IReadOnlyList<MeasurementRule> savedRules,
-            out IReadOnlyList<MeasurementRule> currentRules)
-        {
-            currentRules = null;
-            if (snapshot == null || savedRules == null || savedRules.Count == 0 ||
-                savedRules.Any(rule => rule?.TemplateDefinition == null || rule.TargetRange == null))
-            {
-                return false;
-            }
-
-            var rules = new List<MeasurementRule>();
-            foreach (var savedRule in savedRules)
-            {
-                var sheet = snapshot.Sheets.FirstOrDefault(item => string.Equals(
-                    item.Name,
-                    savedRule.TargetRange.SheetName,
-                    StringComparison.OrdinalIgnoreCase));
-                if (sheet == null)
-                {
-                    return false;
-                }
-
-                var currentDefinition = _templateDefinitionBuilder.Build(sheet, savedRule);
-                if (!TemplateFieldDefinitionMatcher.IsCompatible(
-                    savedRule.TemplateDefinition,
-                    currentDefinition))
-                {
-                    return false;
-                }
-
-                var rule = CloneRule(savedRule);
-                rule.TemplateDefinition = currentDefinition;
-                rules.Add(rule);
-            }
-
-            currentRules = rules;
-            return true;
-        }
-
-        private static IReadOnlyList<TemplateRegionMapping> BuildMappingsFromRules(
-            IEnumerable<MeasurementRule> rules)
-        {
-            return (rules ?? Enumerable.Empty<MeasurementRule>())
-                .Where(rule => rule?.TargetRange != null)
-                .Select(rule => new TemplateRegionMapping
-                {
-                    ProjectName = rule.FieldAlias ?? rule.FieldName,
-                    SectionRange = CloneRange(rule.TemplateDefinition?.SectionRange),
-                    BlockOrdinal = rule.BlockOrdinal,
-                    BlockRuleOrdinal = rule.BlockRuleOrdinal,
-                    BlockRange = CloneRange(rule.BlockRange),
-                    BlockStructureSignature = rule.BlockStructureSignature,
-                    BlockItemStructureSignature = rule.BlockItemStructureSignature,
-                    SetpointValueRange = CloneRange(rule.SetpointSource?.Range),
-                    StandardValueRange = CloneRange(rule.StandardValueSource?.Range),
-                    MeasurementValueRange = CloneRange(rule.TargetRange),
-                    AverageValueRange = CloneRange(rule.AverageSource?.Range),
-                    ErrorValueRange = CloneRange(rule.ErrorSource?.Range),
-                    TechnicalRequirementRange = CloneRange(rule.MpeSource?.Range),
-                    RangeValueRange = CloneRange(rule.RangeSource?.Range),
-                    UncertaintyRange = CloneRange(rule.UncertaintySource?.Range),
-                    ResultRange = CloneRange(rule.ResultSource?.Range),
-                    AdditionalJudgementConstraints = CloneJudgementConstraints(rule.AdditionalJudgementConstraints),
-                    RecognitionError = rule.RecognitionError
-                })
-                .ToList();
-        }
-
-        private RecognitionAndDraftResult BuildRecognitionAndDraftResult(RecognitionAndSyncResult result, bool forceDraftRules = false)
-        {
-            IReadOnlyList<MeasurementRule> matchedRules = !forceDraftRules && IsStrongEnabledLocalMatch(result.Local)
-                ? result.Local.Rules
-                : null;
-            if (!forceDraftRules &&
-                (matchedRules == null || matchedRules.Count == 0) &&
-                result.Remote?.Rules != null &&
-                result.Remote.Rules.Count > 0 &&
-                (!result.Remote.Status.HasValue || result.Remote.Status.Value == TemplateLifecycleStatus.Enabled))
-            {
-                matchedRules = result.Remote.Rules;
-            }
-
             var mappings = _draftBuilder.BuildMappings(result.Recognition);
-            var currentLayoutRules = _draftBuilder.BuildDraftRules(result.Recognition, mappings);
-            if (!forceDraftRules)
+            ApplySavedTextDescriptionOverrides(result.Local, mappings, textDescriptionOverrides);
+            var draftRules = BuildCurrentRules(result.Recognition, mappings);
+            var layouts = new Dictionary<CachedTemplateRule, (IReadOnlyList<TemplateRegionMapping> Mappings, IReadOnlyList<MeasurementRule> Rules)>();
+            var match = forceDraftRules ? null : _orchestrator.MatchCurrentItems(template =>
             {
-                matchedRules = ResolveLocalSubsetMatch(result, currentLayoutRules, matchedRules);
+                var direct = MatchLayout(template, mappings, draftRules);
+                var hasManualFields = template.Rules.Any(rule => rule?.ManualRangeFields?.Count > 0);
+                var exactFingerprint = string.Equals(template.ExactFingerprint,
+                    result.Recognition.Fingerprint.ExactFingerprint, StringComparison.Ordinal);
+                var legacyOutcome = !exactFingerprint && draftRules.Any(rule =>
+                    rule.MatchContract?.LegacyStructureHashes?.Count > 1 && template.Rules.Any(saved =>
+                        saved?.MatchContract?.SchemaVersion == 1 && saved.MatchContract.ItemKey == rule.MatchContract.ItemKey));
+                var legacy = !hasManualFields && !direct.Success && (exactFingerprint || legacyOutcome);
+                if (!legacy && !hasManualFields)
+                    return direct;
+
+                var candidateMappings = _draftBuilder.BuildMappings(result.Recognition);
+                ApplySavedTextDescriptionOverrides(template, candidateMappings, textDescriptionOverrides);
+                try
+                {
+                    if (!ManualTemplateRanges.Apply(result.Recognition.Snapshot, candidateMappings, template.Rules, legacy))
+                    {
+                        if (direct.Success && direct.SelectedRules.Any(rule => rule?.ManualRangeFields?.Count > 0))
+                            return new TemplateItemMatchResult { Template = template, Diagnostic = "无法定位当前项目的人工捕捉区域。" };
+                        return direct;
+                    }
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return new TemplateItemMatchResult { Template = template, Diagnostic = ex.Message };
+                }
+
+                var candidateRules = BuildCurrentRules(result.Recognition, candidateMappings);
+                var candidateMatch = MatchLayout(template, candidateMappings, candidateRules);
+                // A changed fingerprint permits legacy ranges only when the
+                // complete match required recovering a v1 conclusion outcome.
+                if (legacy && !exactFingerprint && (!candidateMatch.Success ||
+                    !candidateMatch.SelectedRules.Where((saved, index) =>
+                        saved.MatchContract.SchemaVersion == 1 &&
+                        candidateRules[index].MatchContract.LegacyStructureHashes.Skip(1)
+                            .Contains(saved.MatchContract.StructureHash, StringComparer.Ordinal)).Any()))
+                    return direct;
+                if (candidateMatch.Success && candidateMatch.SelectedRules.Where((rule, index) =>
+                    !(rule.ManualRangeFields ?? new List<string>()).SequenceEqual(candidateRules[index].ManualRangeFields)).Any())
+                    return new TemplateItemMatchResult { Template = template, Diagnostic = "无法定位当前项目的人工捕捉区域。" };
+                if (candidateMatch.Success) layouts.Add(template, (candidateMappings, candidateRules));
+                return candidateMatch;
+            });
+            if (!forceDraftRules && result.Local != null && result.Local.Status != TemplateLifecycleStatus.Enabled)
+                match = new ExcelCalibrationAddin.Core.Repositories.TemplateItemMatchResult { Diagnostic = "当前模板已停用或废止，禁止生成。" };
+            // Fingerprints only select candidates; every generation uses verified local rules.
+            result.Local = match?.Success == true ? match.Template : (forceDraftRules ? result.Local : null);
+            if (match?.Success == true)
+            {
+                if (layouts.TryGetValue(match.Template, out var layout))
+                {
+                    mappings = layout.Mappings;
+                    draftRules = layout.Rules;
+                }
+                draftRules = draftRules.Select((rule, index) => UseCurrentRuleWithSavedGenerationSettings(match.SelectedRules[index], rule)).ToList();
             }
-            var draftRules = matchedRules != null && matchedRules.Count > 0
-                ? RebaseRulesToCurrentLayout(matchedRules, currentLayoutRules)
-                : currentLayoutRules;
-            draftRules = _parameterResolver.Apply(result.Recognition.Snapshot, draftRules);
-            _structureAnalyzer.Apply(result.Recognition.Snapshot, draftRules);
-            draftRules = _parameterResolver.Apply(result.Recognition.Snapshot, draftRules);
-            PopulateWritableCells(result.Recognition.Snapshot, draftRules);
-            _rowMappingBuilder.Apply(result.Recognition.Snapshot, draftRules);
 
             return new RecognitionAndDraftResult
             {
                 Recognition = result.Recognition,
-                Remote = result.Remote,
                 Local = result.Local,
                 Mappings = mappings,
-                DraftRules = draftRules
+                DraftRules = draftRules,
+                ItemMatch = match
             };
         }
 
-        private static bool IsStrongEnabledLocalMatch(ExcelCalibrationAddin.Core.Repositories.CachedTemplateRule local)
+        private IReadOnlyList<MeasurementRule> BuildCurrentRules(RecognitionResult recognition, IReadOnlyList<TemplateRegionMapping> mappings)
         {
-            return local != null &&
-                local.Status == TemplateLifecycleStatus.Enabled &&
-                local.MatchScore >= 100 &&
-                local.Rules != null &&
-                local.Rules.Count > 0;
+            var snapshot = recognition.Snapshot;
+            var rules = _parameterResolver.Apply(snapshot, _draftBuilder.BuildDraftRules(recognition, mappings));
+            _structureAnalyzer.Apply(snapshot, rules);
+            rules = _parameterResolver.Apply(snapshot, rules);
+            PopulateWritableCells(snapshot, rules);
+            _rowMappingBuilder.Apply(snapshot, rules);
+            RefreshNumericTemplateDefinitions(snapshot, rules);
+            TemplateMatchEvidenceBuilder.Apply(snapshot, rules);
+            return rules;
         }
 
-        private static IReadOnlyList<MeasurementRule> SelectOrderedSubsetRules(
-            IReadOnlyList<MeasurementRule> currentRules,
-            IReadOnlyList<MeasurementRule> savedRules)
+        private static TemplateItemMatchResult MatchLayout(CachedTemplateRule template,
+            IReadOnlyList<TemplateRegionMapping> mappings, IReadOnlyList<MeasurementRule> rules)
         {
-            if ((currentRules ?? Array.Empty<MeasurementRule>()).Any(rule => rule.BlockOrdinal.HasValue) &&
-                (savedRules ?? Array.Empty<MeasurementRule>()).Any(rule => rule?.BlockOrdinal.HasValue == true))
+            var numericMappings = mappings.Where(mapping => !MeasurementRuleSemantics.IsTextDescription(mapping)).ToList();
+            if (numericMappings.Count != rules.Count(rule => !MeasurementRuleSemantics.IsTextDescription(rule)) ||
+                numericMappings.Any(mapping => !string.IsNullOrWhiteSpace(mapping.RecognitionError)))
+                return new TemplateItemMatchResult { Template = template, Diagnostic = "当前校准项未全部建立有效字段映射。" };
+            return TemplateItemMatcher.Match(template, rules);
+        }
+
+        internal static void RefreshNumericTemplateDefinitions(WorkbookSnapshot snapshot, IReadOnlyList<MeasurementRule> rules)
+        {
+            var builder = new TemplateFieldDefinitionBuilder(new NumberFormatInterpreter());
+            foreach (var rule in rules.Where(rule => rule.TargetRange != null && !MeasurementRuleSemantics.IsTextDescription(rule)))
             {
-                var currentBlocks = currentRules.GroupBy(rule => rule.BlockOrdinal.Value).OrderBy(group => group.Key).ToList();
-                var savedBlocks = savedRules.GroupBy(rule => rule.BlockOrdinal.Value).OrderBy(group => group.Key).ToList();
-                if (currentBlocks.Count == 0 || savedBlocks.Count < currentBlocks.Count) return new List<MeasurementRule>();
-                var expectedPattern = currentBlocks[0].Select(rule => rule.BlockItemStructureSignature).ToArray();
-                if (currentBlocks.Any(block => !block.Select(rule => rule.BlockItemStructureSignature).SequenceEqual(expectedPattern, StringComparer.Ordinal)))
-                    return new List<MeasurementRule>();
-                for (var offset = 0; offset <= savedBlocks.Count - currentBlocks.Count; offset++)
+                var sheet = snapshot.Sheets.FirstOrDefault(item =>
+                    string.Equals(item.Name, rule.TargetRange.SheetName, StringComparison.OrdinalIgnoreCase));
+                if (sheet != null)
+                    rule.TemplateDefinition = builder.Build(sheet, rule);
+            }
+        }
+
+        private static void ApplySavedTextDescriptionOverrides(
+            ExcelCalibrationAddin.Core.Repositories.CachedTemplateRule local,
+            IReadOnlyList<TemplateRegionMapping> mappings,
+            IReadOnlyDictionary<string, bool> currentOverrides = null)
+        {
+            if (mappings == null)
+            {
+                return;
+            }
+
+            var savedTextTitles = new HashSet<string>(
+                (local?.Rules ?? new List<MeasurementRule>())
+                    .Where(rule => rule != null && MeasurementRuleSemantics.IsTextDescription(rule))
+                    .Select(rule => MeasurementRuleSemantics.TextDescriptionTitleKey(rule.FieldAlias ?? rule.FieldName))
+                    .Where(key => !string.IsNullOrWhiteSpace(key)),
+                StringComparer.OrdinalIgnoreCase);
+            var explicitOverrides = (local?.Rules ?? new List<MeasurementRule>())
+                .Where(rule => rule != null && rule.TextDescriptionOverride.HasValue)
+                .GroupBy(rule => MeasurementRuleSemantics.TextDescriptionTitleKey(rule.FieldAlias ?? rule.FieldName), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.Last().TextDescriptionOverride.Value, StringComparer.OrdinalIgnoreCase);
+            foreach (var mapping in mappings)
+            {
+                if (mapping == null)
                 {
-                    var window = savedBlocks.Skip(offset).Take(currentBlocks.Count).ToList();
-                    var result = new List<MeasurementRule>();
-                    int[] selectedPositions = null;
-                    var compatible = true;
-                    for (var blockIndex = 0; blockIndex < window.Count; blockIndex++)
-                    {
-                        var savedBlock = window[blockIndex].ToList();
-                        var savedRuleIndex = 0;
-                        var selectedBlockRules = new List<MeasurementRule>();
-                        foreach (var currentRule in currentBlocks[blockIndex])
-                        {
-                            var found = -1;
-                            for (var savedScanIndex = savedRuleIndex; savedScanIndex < savedBlock.Count; savedScanIndex++)
-                            {
-                                if (!string.Equals(currentRule.BlockItemStructureSignature,
-                                        savedBlock[savedScanIndex].BlockItemStructureSignature, StringComparison.Ordinal)) continue;
-                                found = savedScanIndex;
-                                break;
-                            }
-                            if (found < 0) { compatible = false; break; }
-                            selectedBlockRules.Add(savedBlock[found]);
-                            savedRuleIndex = found + 1;
-                        }
-                        if (!compatible) break;
-                        var positions = selectedBlockRules.Select(rule => rule.BlockRuleOrdinal.Value).ToArray();
-                        if (selectedPositions != null && !selectedPositions.SequenceEqual(positions)) { compatible = false; break; }
-                        selectedPositions = positions;
-                        result.AddRange(selectedBlockRules);
-                    }
-                    if (compatible) return result;
+                    continue;
                 }
-                return new List<MeasurementRule>();
-            }
 
-            var selected = new List<MeasurementRule>();
-            var index = 0;
-            foreach (var current in currentRules ?? Array.Empty<MeasurementRule>())
-            {
-                while (index < (savedRules?.Count ?? 0) &&
-                    !SameRuleName(current, savedRules[index]))
+                var titleKey = MeasurementRuleSemantics.TextDescriptionTitleKey(mapping.ProjectName);
+                if (currentOverrides != null && currentOverrides.TryGetValue(titleKey, out var currentValue))
                 {
-                    index++;
+                    mapping.IsTextDescription = currentValue;
+                    mapping.TextDescriptionOverride = currentValue;
                 }
-                if (index >= (savedRules?.Count ?? 0)) return new List<MeasurementRule>();
-                selected.Add(savedRules[index]);
-                index++;
+                else if (explicitOverrides.TryGetValue(titleKey, out var explicitValue))
+                {
+                    mapping.IsTextDescription = explicitValue;
+                    mapping.TextDescriptionOverride = explicitValue;
+                }
+                else if (savedTextTitles.Contains(titleKey))
+                {
+                    mapping.IsTextDescription = true;
+                    mapping.TextDescriptionOverride = true;
+                }
             }
-            return selected;
-        }
-
-        private IReadOnlyList<MeasurementRule> ResolveLocalSubsetMatch(
-            RecognitionAndSyncResult result,
-            IReadOnlyList<MeasurementRule> currentRules,
-            IReadOnlyList<MeasurementRule> existingRules)
-        {
-            if (result == null || currentRules == null || currentRules.Count == 0 ||
-                IsStrongEnabledLocalMatch(result.Local))
-            {
-                return existingRules;
-            }
-
-            result.Local = _orchestrator.MatchLocalSubset(currentRules);
-            return IsStrongEnabledLocalMatch(result.Local)
-                ? SelectOrderedSubsetRules(currentRules, result.Local.Rules)
-                : existingRules;
-        }
-
-        private static MeasurementRule CloneRule(MeasurementRule rule)
-        {
-            if (rule == null)
-            {
-                return null;
-            }
-
-            return new MeasurementRule
-            {
-                FieldName = rule.FieldName,
-                FieldAlias = rule.FieldAlias,
-                BlockOrdinal = rule.BlockOrdinal,
-                BlockRuleOrdinal = rule.BlockRuleOrdinal,
-                BlockRange = CloneRange(rule.BlockRange),
-                BlockStructureSignature = rule.BlockStructureSignature,
-                BlockItemStructureSignature = rule.BlockItemStructureSignature,
-                TargetRange = CloneRange(rule.TargetRange),
-                ErrorType = rule.ErrorType,
-                FillMode = rule.FillMode,
-                DistributionMode = rule.DistributionMode,
-                FormatRule = rule.FormatRule,
-                SetpointSource = CloneParameterSource(rule.SetpointSource),
-                StandardValueSource = CloneParameterSource(rule.StandardValueSource),
-                AverageSource = CloneParameterSource(rule.AverageSource),
-                ErrorSource = CloneParameterSource(rule.ErrorSource),
-                MpeSource = CloneParameterSource(rule.MpeSource),
-                RangeSource = CloneParameterSource(rule.RangeSource),
-                UncertaintySource = CloneParameterSource(rule.UncertaintySource),
-                ResultSource = CloneParameterSource(rule.ResultSource),
-                FixedStandardValue = rule.FixedStandardValue,
-                ManualStandardValues = (rule.ManualStandardValues ?? Enumerable.Empty<ManualStandardValue>())
-                    .Where(item => item != null)
-                    .Select(item => new ManualStandardValue { PointIndex = item.PointIndex, Value = item.Value })
-                    .ToList(),
-                FixedMpe = rule.FixedMpe,
-                FixedNegativeTolerance = rule.FixedNegativeTolerance,
-                FixedPositiveTolerance = rule.FixedPositiveTolerance,
-                RequirementOperator = rule.RequirementOperator,
-                FixedReferenceRange = rule.FixedReferenceRange,
-                MeasurementLowerBound = rule.MeasurementLowerBound,
-                MeasurementUpperBound = rule.MeasurementUpperBound,
-                WritableCells = CloneCellAddresses(rule.WritableCells),
-                RowMappings = CloneRowMappings(rule.RowMappings),
-                GroupSize = rule.GroupSize,
-                IsEnabled = rule.IsEnabled,
-                PositiveDirectionOnly = rule.PositiveDirectionOnly,
-                NegativeDirectionOnly = rule.NegativeDirectionOnly,
-                GenerationCoefficientOverride = CloneCoefficientOverride(rule.GenerationCoefficientOverride),
-                ErrorFormula = CloneErrorFormula(rule.ErrorFormula),
-                AdditionalJudgementConstraints = CloneJudgementConstraints(rule.AdditionalJudgementConstraints),
-                RecognitionError = rule.RecognitionError,
-                TemplateDefinition = TemplateDefinitionCloner.Clone(rule.TemplateDefinition)
-            };
-        }
-
-        private static List<MeasurementRule> RebaseRulesToCurrentLayout(
-            IReadOnlyList<MeasurementRule> savedRules,
-            IReadOnlyList<MeasurementRule> currentLayoutRules)
-        {
-            var saved = savedRules ?? Array.Empty<MeasurementRule>();
-            var current = currentLayoutRules ?? Array.Empty<MeasurementRule>();
-            if (saved.Count == current.Count && saved.Count > 0 &&
-                saved.All(rule => rule.BlockOrdinal.HasValue && rule.BlockRuleOrdinal.HasValue) &&
-                current.All(rule => rule.BlockOrdinal.HasValue && rule.BlockRuleOrdinal.HasValue))
-            {
-                return saved.Select((savedRule, index) => RebaseRuleToCurrentLayout(savedRule, current[index])).ToList();
-            }
-
-            return (savedRules ?? Enumerable.Empty<MeasurementRule>())
-                .Where(rule => rule != null)
-                .Select(savedRule => RebaseRuleToCurrentLayout(
-                    savedRule,
-                    (currentLayoutRules ?? Array.Empty<MeasurementRule>())
-                        .Where(currentRule => currentRule != null)
-                        .OrderByDescending(currentRule => RangesEqual(currentRule.TargetRange, savedRule.TargetRange))
-                        .FirstOrDefault(currentRule => SameRuleName(savedRule, currentRule))))
-                .ToList();
-        }
-
-        private static bool RangesEqual(CellRange left, CellRange right)
-        {
-            return left != null &&
-                right != null &&
-                string.Equals(left.SheetName, right.SheetName, StringComparison.OrdinalIgnoreCase) &&
-                left.StartRow == right.StartRow &&
-                left.EndRow == right.EndRow &&
-                left.StartColumn == right.StartColumn &&
-                left.EndColumn == right.EndColumn;
-        }
-
-        private static MeasurementRule RebaseRuleToCurrentLayout(
-            MeasurementRule savedRule,
-            MeasurementRule currentLayoutRule)
-        {
-            if (currentLayoutRule == null)
-            {
-                return CloneRule(savedRule);
-            }
-
-            if (!TemplateFieldDefinitionMatcher.IsCompatible(
-                savedRule?.TemplateDefinition,
-                currentLayoutRule.TemplateDefinition))
-            {
-                return UseCurrentRuleWithSavedGenerationSettings(savedRule, currentLayoutRule);
-            }
-
-            var rule = CloneRule(savedRule);
-
-            rule.TargetRange = CloneRange(currentLayoutRule.TargetRange);
-            rule.BlockOrdinal = currentLayoutRule.BlockOrdinal;
-            rule.BlockRuleOrdinal = currentLayoutRule.BlockRuleOrdinal;
-            rule.BlockRange = CloneRange(currentLayoutRule.BlockRange);
-            rule.BlockStructureSignature = currentLayoutRule.BlockStructureSignature;
-            rule.BlockItemStructureSignature = currentLayoutRule.BlockItemStructureSignature;
-            rule.SetpointSource = BuildParameterSource(rule.SetpointSource, currentLayoutRule.SetpointSource?.Range);
-            rule.StandardValueSource = BuildParameterSource(rule.StandardValueSource, currentLayoutRule.StandardValueSource?.Range);
-            rule.AverageSource = BuildParameterSource(rule.AverageSource, currentLayoutRule.AverageSource?.Range);
-            rule.ErrorSource = BuildParameterSource(rule.ErrorSource, currentLayoutRule.ErrorSource?.Range);
-            rule.MpeSource = BuildParameterSource(rule.MpeSource, currentLayoutRule.MpeSource?.Range);
-            rule.RangeSource = BuildParameterSource(rule.RangeSource, currentLayoutRule.RangeSource?.Range);
-            rule.UncertaintySource = BuildParameterSource(rule.UncertaintySource, currentLayoutRule.UncertaintySource?.Range);
-            rule.ResultSource = BuildParameterSource(rule.ResultSource, currentLayoutRule.ResultSource?.Range);
-            rule.AdditionalJudgementConstraints = CloneJudgementConstraints(currentLayoutRule.AdditionalJudgementConstraints);
-            rule.RecognitionError = currentLayoutRule.RecognitionError;
-            rule.WritableCells = CloneCellAddresses(currentLayoutRule.WritableCells);
-            rule.GroupSize = currentLayoutRule.GroupSize;
-            rule.TemplateDefinition = TemplateDefinitionCloner.Clone(currentLayoutRule.TemplateDefinition);
-            return rule;
         }
 
         private static MeasurementRule UseCurrentRuleWithSavedGenerationSettings(
             MeasurementRule savedRule,
             MeasurementRule currentLayoutRule)
         {
-            var current = CloneRule(currentLayoutRule);
+            var current = MeasurementRuleCloner.Clone(currentLayoutRule);
             if (savedRule == null)
             {
                 return current;
             }
 
             current.IsEnabled = savedRule.IsEnabled;
+            current.IsTextDescription = savedRule.IsTextDescription;
+            current.TextDescriptionOverride = savedRule.TextDescriptionOverride;
+            current.MatchContract = TemplateItemMatchContract.Clone(savedRule.MatchContract);
             current.FillMode = savedRule.FillMode;
             current.DistributionMode = savedRule.DistributionMode;
             current.PositiveDirectionOnly = savedRule.PositiveDirectionOnly;
             current.NegativeDirectionOnly = savedRule.NegativeDirectionOnly;
             current.GenerationCoefficientOverride = CloneCoefficientOverride(savedRule.GenerationCoefficientOverride);
+            current.GenerationSettings = GenerationConfigurationPatch.Clone(savedRule.GenerationSettings);
             if ((savedRule.ManualStandardValues ?? new List<ManualStandardValue>()).Count > 0)
             {
                 current.ManualStandardValues = (savedRule.ManualStandardValues ?? new List<ManualStandardValue>())
@@ -445,21 +230,6 @@ namespace ExcelCalibrationAddin.Host.Controllers
                 current.MeasurementUpperBound = savedRule.MeasurementUpperBound;
             }
             return current;
-        }
-
-        private static bool SameRuleName(MeasurementRule left, MeasurementRule right)
-        {
-            return string.Equals(NormalizeRuleName(left?.FieldAlias ?? left?.FieldName),
-                NormalizeRuleName(right?.FieldAlias ?? right?.FieldName),
-                StringComparison.Ordinal);
-        }
-
-        private static string NormalizeRuleName(string value)
-        {
-            return new string((value ?? string.Empty)
-                .Where(character => !char.IsWhiteSpace(character) && character != '、' && character != ':' && character != '：')
-                .ToArray())
-                .ToUpperInvariant();
         }
 
         private static MeasurementGenerationCoefficientOverride CloneCoefficientOverride(MeasurementGenerationCoefficientOverride value)
@@ -478,103 +248,6 @@ namespace ExcelCalibrationAddin.Host.Controllers
                 AbsoluteMinimumCoefficient = value.AbsoluteMinimumCoefficient,
                 AbsoluteMaximumCoefficient = value.AbsoluteMaximumCoefficient
             };
-        }
-
-        private static ErrorFormulaInfo CloneErrorFormula(ErrorFormulaInfo info)
-        {
-            if (info == null)
-            {
-                return null;
-            }
-
-            return new ErrorFormulaInfo
-            {
-                HasFormula = info.HasFormula,
-                Formula = info.Formula,
-                ReferencesMeasurement = info.ReferencesMeasurement,
-                ReferencesStandardValue = info.ReferencesStandardValue,
-                ReferencesAverage = info.ReferencesAverage,
-                AverageFormulaResolved = info.AverageFormulaResolved,
-                AverageFormula = info.AverageFormula,
-                TechnicalRequirementFormulaResolved = info.TechnicalRequirementFormulaResolved,
-                TechnicalRequirementFormula = info.TechnicalRequirementFormula,
-                UncertaintyFormulaResolved = info.UncertaintyFormulaResolved,
-                UncertaintyFormula = info.UncertaintyFormula,
-                ResultFormulaResolved = info.ResultFormulaResolved,
-                ResultFormula = info.ResultFormula,
-                Scale = info.Scale,
-                FormulaMultipliesBy100 = info.FormulaMultipliesBy100,
-                FormulaDividesByReferenceRange = info.FormulaDividesByReferenceRange,
-                DependencyRanges = (info.DependencyRanges ?? new List<CellRange>())
-                    .Select(CloneRange)
-                    .ToList(),
-                UnresolvedDependencies = new List<string>(info.UnresolvedDependencies ?? new List<string>())
-            };
-        }
-
-        private static List<MeasurementJudgementConstraint> CloneJudgementConstraints(
-            IEnumerable<MeasurementJudgementConstraint> constraints)
-        {
-            return MeasurementRuleCloner.CloneJudgementConstraints(constraints);
-        }
-
-        private static ParameterSource BuildParameterSource(ParameterSource existing, CellRange range)
-        {
-            if (range == null)
-            {
-                return CloneParameterSource(existing);
-            }
-
-            return new ParameterSource
-            {
-                Name = existing?.Name ?? string.Empty,
-                Range = CloneRange(range),
-                ValuePattern = existing?.ValuePattern ?? string.Empty
-            };
-        }
-
-        private static ParameterSource CloneParameterSource(ParameterSource source)
-        {
-            if (source == null)
-            {
-                return null;
-            }
-
-            return new ParameterSource
-            {
-                Name = source.Name,
-                Range = CloneRange(source.Range),
-                ValuePattern = source.ValuePattern
-            };
-        }
-
-        private static CellRange CloneRange(CellRange range)
-        {
-            if (range == null)
-            {
-                return null;
-            }
-
-            return new CellRange
-            {
-                SheetName = range.SheetName,
-                StartRow = range.StartRow,
-                EndRow = range.EndRow,
-                StartColumn = range.StartColumn,
-                EndColumn = range.EndColumn
-            };
-        }
-
-        private static int CountCells(CellRange range)
-        {
-            if (range == null ||
-                range.EndRow < range.StartRow ||
-                range.EndColumn < range.StartColumn)
-            {
-                return 0;
-            }
-
-            return (range.EndRow - range.StartRow + 1) * (range.EndColumn - range.StartColumn + 1);
         }
 
         private static void PopulateWritableCells(WorkbookSnapshot snapshot, IReadOnlyList<MeasurementRule> rules)
@@ -633,41 +306,6 @@ namespace ExcelCalibrationAddin.Host.Controllers
             return row + ":" + column;
         }
 
-        private static List<CellAddress> CloneCellAddresses(IEnumerable<CellAddress> cells)
-        {
-            return (cells ?? Enumerable.Empty<CellAddress>())
-                .Where(cell => cell != null && cell.Row > 0 && cell.Column > 0)
-                .Select(cell => new CellAddress { Row = cell.Row, Column = cell.Column })
-                .ToList();
-        }
-
-        private static List<MeasurementRowMapping> CloneRowMappings(IEnumerable<MeasurementRowMapping> mappings)
-        {
-            return (mappings ?? Enumerable.Empty<MeasurementRowMapping>())
-                .Where(item => item != null)
-                .Select(item => new MeasurementRowMapping
-                {
-                    Row = item.Row,
-                    RowOrdinal = item.RowOrdinal,
-                    StandardValueOrdinal = item.StandardValueOrdinal,
-                    RepeatMeasurementOrdinal = item.RepeatMeasurementOrdinal,
-                    AssociationKey = item.AssociationKey,
-                    SetpointValueRange = CloneRange(item.SetpointValueRange),
-                    StandardValueRange = CloneRange(item.StandardValueRange),
-                    MeasurementCells = CloneCellAddresses(item.MeasurementCells),
-                    AverageRange = CloneRange(item.AverageRange),
-                    ErrorRange = CloneRange(item.ErrorRange),
-                    TechnicalRequirementRange = CloneRange(item.TechnicalRequirementRange),
-                    RangeValueRange = CloneRange(item.RangeValueRange),
-                    UncertaintyRange = CloneRange(item.UncertaintyRange),
-                    ResultRange = CloneRange(item.ResultRange),
-                    IsComplete = item.IsComplete,
-                    StatusMessage = item.StatusMessage,
-                    RecognitionError = item.RecognitionError
-                })
-                .ToList();
-        }
-
         public GenerationWriteResult Write(IReadOnlyList<MeasurementRule> rules)
         {
             return _orchestrator.WriteGeneration(rules);
@@ -678,9 +316,10 @@ namespace ExcelCalibrationAddin.Host.Controllers
             _orchestrator.SetSampleDataPoints(points);
         }
 
-        public GenerationWriteResult Write(IReadOnlyList<MeasurementRule> rules, GenerationConfiguration generationConfiguration)
+        public GenerationWriteResult Write(IReadOnlyList<MeasurementRule> rules, GenerationConfiguration generationConfiguration,
+            Action verifyBeforeCommit = null)
         {
-            return _orchestrator.WriteGeneration(rules, generationConfiguration);
+            return _orchestrator.WriteGeneration(rules, generationConfiguration, verifyBeforeCommit);
         }
 
         public GenerationWriteResult WriteResolved(IReadOnlyList<MeasurementRule> rules, GenerationConfiguration generationConfiguration)
@@ -696,8 +335,8 @@ namespace ExcelCalibrationAddin.Host.Controllers
 
     public sealed class RecognitionAndDraftResult
     {
+        public ExcelCalibrationAddin.Core.Repositories.TemplateItemMatchResult ItemMatch { get; set; }
         public RecognitionResult Recognition { get; set; }
-        public SyncTemplateResult Remote { get; set; }
         public ExcelCalibrationAddin.Core.Repositories.CachedTemplateRule Local { get; set; }
         public IReadOnlyList<MeasurementRule> DraftRules { get; set; }
         public IReadOnlyList<TemplateRegionMapping> Mappings { get; set; }

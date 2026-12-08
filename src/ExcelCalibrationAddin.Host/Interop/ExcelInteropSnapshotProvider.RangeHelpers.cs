@@ -77,7 +77,12 @@ namespace ExcelCalibrationAddin.Host.Interop
             return left != null && right != null &&
                 string.Equals(left.SheetName, right.SheetName, StringComparison.OrdinalIgnoreCase) &&
                 left.StartRow <= right.EndRow + 1 && right.StartRow <= left.EndRow + 1 &&
-                left.StartColumn <= right.EndColumn + 1 && right.StartColumn <= left.EndColumn + 1;
+                left.StartColumn <= right.EndColumn + 1 && right.StartColumn <= left.EndColumn + 1 &&
+                // Sparse crossing ranges must not expand into an unbounded rectangle.
+                (long)(Math.Max(left.EndRow, right.EndRow) - Math.Min(left.StartRow, right.StartRow) + 1) *
+                    (Math.Max(left.EndColumn, right.EndColumn) - Math.Min(left.StartColumn, right.StartColumn) + 1) <=
+                (long)(left.EndRow - left.StartRow + 1) * (left.EndColumn - left.StartColumn + 1) +
+                    (long)(right.EndRow - right.StartRow + 1) * (right.EndColumn - right.StartColumn + 1);
         }
 
         private static CellRange UnionRanges(CellRange left, CellRange right)
@@ -114,7 +119,8 @@ namespace ExcelCalibrationAddin.Host.Interop
             int usedRangeStartRow,
             int usedRangeStartColumn,
             int rowCount,
-            int columnCount)
+            int columnCount,
+            out bool scanTruncated)
         {
             var areas = new List<ScanArea>();
             var printAreaText = SafeToString(worksheet.PageSetup?.PrintArea);
@@ -136,22 +142,19 @@ namespace ExcelCalibrationAddin.Host.Interop
 
             if (areas.Count == 0 && rowCount > 0 && columnCount > 0)
             {
-                var fallbackRowCount = Math.Min(rowCount, MaxRowsToScan);
-                var fallbackColumnCount = Math.Min(columnCount, MaxColumnsToScan);
-                FitWithinCellLimit(ref fallbackRowCount, ref fallbackColumnCount);
                 areas.Add(new ScanArea
                 {
                     StartRow = usedRangeStartRow,
                     StartColumn = usedRangeStartColumn,
-                    EndRow = usedRangeStartRow + fallbackRowCount - 1,
-                    EndColumn = usedRangeStartColumn + fallbackColumnCount - 1
+                    EndRow = usedRangeStartRow + rowCount - 1,
+                    EndColumn = usedRangeStartColumn + columnCount - 1
                 });
             }
 
-            return areas
-                .Select(TrimArea)
-                .Where(area => area.RowCount > 0 && area.ColumnCount > 0)
-                .ToList();
+            var trimmed = areas.Select(TrimArea).ToList();
+            scanTruncated = areas.Where((area, index) => area.RowCount != trimmed[index].RowCount ||
+                area.ColumnCount != trimmed[index].ColumnCount).Any();
+            return trimmed.Where(area => area.RowCount > 0 && area.ColumnCount > 0).ToList();
         }
 
         private static void AddScanArea(List<ScanArea> areas, dynamic area)

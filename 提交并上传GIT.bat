@@ -3,13 +3,14 @@ if /i not "%~1"=="__RUN" (
   start "Excel加载项 - 提交并上传GIT" "%ComSpec%" /k ""%~f0" __RUN"
   exit /b
 )
-shift
+shift /1
 setlocal
 set "EXIT_CODE=0"
 title Excel加载项 - 提交并上传GIT
 set "PULL_ATTEMPT=0"
 
 cd /d "%~dp0"
+if errorlevel 1 goto :failed
 
 set "GIT_EXE=git"
 for %%I in ("%~dp0.") do set "REPO_DIR=%%~fI"
